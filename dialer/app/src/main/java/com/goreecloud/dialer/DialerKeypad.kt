@@ -23,7 +23,7 @@ internal fun DialerKeypad(assignedSlots: Set<Int>, onSpeedDial: (Int) -> Unit, o
         listOf("7" to "PQRS", "8" to "TUV", "9" to "WXYZ"),
         listOf("*" to "", "0" to "+", "#" to "")
     )
-    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         keys.forEach { row ->
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 row.forEach { (digit, letters) ->
@@ -36,12 +36,12 @@ internal fun DialerKeypad(assignedSlots: Set<Int>, onSpeedDial: (Int) -> Unit, o
                     }
                     Surface(
                         modifier = Modifier.weight(1f),
-                        shape = MaterialTheme.shapes.large,
+                        shape = MaterialTheme.shapes.extraLarge,
                         color = MaterialTheme.colorScheme.surfaceVariant
                     ) {
                         Column(
                             Modifier.fillMaxWidth()
-                                .heightIn(min = 68.dp)
+                                .heightIn(min = 62.dp)
                                 .combinedClickable(
                                     role = Role.Button,
                                     onLongClickLabel = when {
@@ -57,11 +57,11 @@ internal fun DialerKeypad(assignedSlots: Set<Int>, onSpeedDial: (Int) -> Unit, o
                                     onClick = { onDigit(digit) }
                                 )
                                 .semantics { contentDescription = description }
-                                .padding(vertical = 9.dp, horizontal = 4.dp),
+                                .padding(vertical = 5.dp, horizontal = 4.dp),
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.Center
                         ) {
-                            Text(digit, style = MaterialTheme.typography.headlineMedium,
+                            Text(digit, style = MaterialTheme.typography.headlineLarge,
                                 color = MaterialTheme.colorScheme.onSurface,
                                 modifier = Modifier.clearAndSetSemantics {})
                             Text(letters.ifEmpty { " " }, style = MaterialTheme.typography.labelMedium,

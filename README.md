@@ -32,3 +32,12 @@ No server is necessary for the core app. Optional future integration requires se
 - Exact allowlist and separately enabled experimental hard blocking; allowlist overrides reject/silence, emergency uncertainty permits the call, Android call-log and notification suppression are not requested.
 - Canonical Compose floating navigation at normal font sizes, existing large-text navigation fallback retained.
 - Carrier voicemail access is **not visual voicemail**. No message download, recording, AI, VoIP, network access or new server is included.
+
+### 0.2.5-dev interface refresh
+- Compact, section-specific page headings; flat ripple controls; rounded number/search fields; refined Compose keypad and a compact separate SIM action alongside Call.
+- Compact recents and contacts rows with initials or call-direction indicators, explicit call actions and secondary-action menus; no new data collection.
+- Call overview on demand and a single filter selector instead of a horizontally clipped strip.
+- Settings overview separates Calling, Caller ID & screening, Permissions, and Privacy & data. All existing role and consent controls remain accessible; Android-owned role dialogs are unchanged.
+- This is a hybrid native View/Compose redesign; full Compose conversion and real-phone accessibility acceptance remain open.
+
+Consecutive visible exact-number calls of the same type and local calendar day are grouped; the overflow menu exposes the individual records. Withheld callers are never grouped. Settings subpages support Android Back.
