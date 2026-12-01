@@ -13,4 +13,10 @@ class CallPresentationTest {
         assertNull(CallPresentation.elapsedMillis(10000L,10001L))
         assertNull(CallPresentation.elapsedMillis(Long.MAX_VALUE,1L))
     }
+    @org.junit.Test fun callerIdentityRequiresUnlockedDeviceAndAllowedPresentation() {
+        org.junit.Assert.assertFalse(CallPresentation.revealIdentity(false, true))
+        org.junit.Assert.assertFalse(CallPresentation.revealIdentity(false, false))
+        org.junit.Assert.assertFalse(CallPresentation.revealIdentity(true, false))
+        org.junit.Assert.assertTrue(CallPresentation.revealIdentity(true, true))
+    }
 }
