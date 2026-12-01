@@ -28,7 +28,7 @@ internal fun DialerPrivacyPanel() {
         ) {
             Text("Privacy and safety", style = MaterialTheme.typography.titleMedium)
             Text(
-                "Optional read-only HTTPS Radicale contacts. No contact uploads, recording, AI screening or tracking. Radicale credentials and contacts are session-only unless you opt into encrypted offline storage. Disconnect erases that storage. Optional automatic refresh runs only while viewing Contacts on an unlocked, idle phone. Optional call screening and speed dial store only numbers you select on this device. Optional phone state access lists enabled SIM accounts and carrier voicemail numbers without storing identifiers. " +
+                "Optional read-only HTTPS Radicale contacts. No contact uploads, recording, AI screening or tracking. Radicale credentials and contacts are session-only unless you opt into encrypted offline storage. Disconnect erases that storage. Optional automatic refresh runs only while viewing Contacts on an unlocked, idle phone. Optional call screening and speed dial store only numbers you select on this device. Optional phone state and, on Android 12+, phone-number access are required by Android to list SIM account details and carrier voicemail. Dialer does not read your own phone number or store SIM identifiers. " +
                     "The platform controls SIM, emergency routing and call audio. " +
                     "Use a secondary test phone until real call and emergency-routing review is complete.",
                 style = MaterialTheme.typography.bodyMedium,

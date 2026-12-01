@@ -32,4 +32,10 @@ class ScreeningAndSimPolicyTest {
         assertFalse(SimSelectionPolicy.mayChoose("911", false))
         assertFalse(SimSelectionPolicy.mayChoose("*1234567#", false))
     }
+    @Test fun accountDetailPermissionFollowsAndroidVersion() {
+        assertFalse(SimSelectionPolicy.requiresPhoneNumbersPermission(26))
+        assertFalse(SimSelectionPolicy.requiresPhoneNumbersPermission(30))
+        assertTrue(SimSelectionPolicy.requiresPhoneNumbersPermission(31))
+        assertTrue(SimSelectionPolicy.requiresPhoneNumbersPermission(37))
+    }
 }
