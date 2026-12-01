@@ -110,6 +110,23 @@ class DialerRuntimeSmokeTest {
         }
     }
 
+    @Test fun staleCallScreenIntentDoesNotHideDialer() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val intent = Intent(Intent.ACTION_DIAL, Uri.parse("tel:+12025550199"))
+            .setClass(context, DialerActivity::class.java)
+            .putExtra(DialerActivity.EXTRA_CALL_SCREEN, true)
+            .putExtra(DialerActivity.EXTRA_DTMF, true)
+        val scenario = ActivityScenario.launch<DialerActivity>(intent)
+        try {
+            scenario.onActivity { activity ->
+                val root = activity.window.decorView
+                val edit = descendants(root).filterIsInstance<EditText>().first()
+                assertEquals("+12025550199", edit.text.toString())
+                assertTrue(textExists(root, "Call a number"))
+            }
+        } finally { scenario.close() }
+    }
+
     @Test fun installedPackageAllowsRadicaleNetworkButNoUnnecessaryWritePermission() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val packageInfo = context.packageManager.getPackageInfo(

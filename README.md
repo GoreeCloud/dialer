@@ -75,3 +75,7 @@ Call registrations are owned by the current Android InCallService instance. Late
 ### 0.3.5-dev — physical-device feedback
 
 Android 12+ requires optional READ_PHONE_NUMBERS for getPhoneAccount account details; requested only through explicit SIM/voicemail or Calling permission controls. No own-number field is accessed or stored; no automatic permission grant. Distinguishes denied account access from no enabled SIMs. Empty keypad SIM action explains the required number. Default app guidance links to Android settings without bypass. Top-aligned keypad keeps fixed Call controls, and Contacts combines search/alphabet controls with a compact top action row. No change to emergency classification or Android routing. Physical qualification remains pending.
+
+### 0.3.6-dev — safe Phone app handoff
+
+When the Phone role is unavailable or not held, a user-confirmed ACTION_DIAL handoff can open only the current distinct Android default Phone app with the reviewed number. The user confirms the call there; SIM selection is not transferred. Service/MMI codes are not forwarded. No automatic calls, role changes, permission grants or fallback retries. Direct calls while default still use TelecomManager.placeCall, including Android-managed emergency routing. Ignore call-screen intents without a live Telecom call; only explicit IME Go submits the keypad. Permission failures return to the visible draft. Fresh CI and physical acceptance remain required.
