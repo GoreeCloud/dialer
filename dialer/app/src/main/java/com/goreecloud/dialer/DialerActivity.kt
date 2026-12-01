@@ -51,6 +51,7 @@ class DialerActivity : ComponentActivity() {
     private var contactFilter = ""
     private var favoritesOnly = false
     private val favorites by lazy { FavoritesStore(applicationContext) }
+    private val screening by lazy { LocalScreeningStore(applicationContext) }
     private var recentSearch = ""
     private var recentFilter = "All"
     private var openDtmfOnNextRender = false
@@ -288,7 +289,6 @@ class DialerActivity : ComponentActivity() {
         // users are not served a visibly clipped keypad.
         val scale = resources.configuration.fontScale.coerceIn(1f, 3f)
         val inputHeight = dp(maxOf(70, (70f * scale).toInt()))
-        val tileHeight = dp(maxOf(76, (76f * scale).toInt()))
         body.addView(label("Call a number", 17f, R.color.text_main, true))
         val numberEdit = EditText(this).apply {
             inputType = android.text.InputType.TYPE_CLASS_PHONE
@@ -346,56 +346,21 @@ class DialerActivity : ComponentActivity() {
             if (screen == "keypad" && suggestions.parent != null) updateMatches()
         }
         updateMatches()
-        val keys = listOf(
-            listOf("1" to "", "2" to "ABC", "3" to "DEF"),
-            listOf("4" to "GHI", "5" to "JKL", "6" to "MNO"),
-            listOf("7" to "PQRS", "8" to "TUV", "9" to "WXYZ"),
-            listOf("*" to "", "0" to "+", "#" to "")
-        )
-        for (row in keys) {
-            val line = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-            row.forEach { (digit, letters) ->
-                val key = LinearLayout(this).apply {
-                    orientation = LinearLayout.VERTICAL
-                    gravity = Gravity.CENTER
-                    background = rounded(R.color.surface, 20)
-                    isClickable = true
-                    isFocusable = true
-                    minimumHeight = tileHeight
-                    setPadding(dp(4), dp(5), dp(4), dp(5))
-                    contentDescription = if (digit == "0") "Zero. Long press for plus"
-                        else if (letters.isEmpty()) digit else "$digit, $letters"
-                }
-                key.addView(label(digit, 26f, R.color.text_main, true).apply {
-                    gravity = Gravity.CENTER
-                    importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-                })
-                if (letters.isNotEmpty()) {
-                    key.addView(label(letters, 11f, R.color.text_soft).apply {
-                        gravity = Gravity.CENTER
-                        importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-                    })
-                } else if (digit == "0") {
-                    key.addView(label("+", 12f, R.color.text_soft).apply {
-                        gravity = Gravity.CENTER
-                        importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-                    })
-                }
-                key.setOnClickListener {
-                    numberEdit.text.insert(numberEdit.selectionStart.coerceAtLeast(0), digit)
-                }
-                if (digit == "0") {
-                    key.setOnLongClickListener {
-                        numberEdit.text.insert(numberEdit.selectionStart.coerceAtLeast(0), "+")
-                        true
+        val keypad = ComposeView(this).apply {
+            setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnDetachedFromWindow)
+            setContent {
+                GoreeCloudExpressiveTheme(
+                    accent = GoreeAccent.Lagoon,
+                    dynamicWallpaperColors = false,
+                    reduceMotion = !ValueAnimator.areAnimatorsEnabled()
+                ) {
+                    DialerKeypad { digit ->
+                        numberEdit.text.insert(numberEdit.selectionStart.coerceAtLeast(0), digit)
                     }
                 }
-                val lp = LinearLayout.LayoutParams(0, tileHeight, 1f)
-                lp.setMargins(dp(3), dp(3), dp(3), dp(3))
-                line.addView(key, lp)
             }
-            body.addView(line)
         }
+        body.addView(keypad, LinearLayout.LayoutParams(-1, -2))
         body.addView(label("Android handles emergency routing through the system Phone app.",
             13f, R.color.text_soft).apply { topMargin(12) })
     }
@@ -837,6 +802,7 @@ class DialerActivity : ComponentActivity() {
             requestPhoneRole()
         })
         body.addView(status)
+        renderScreeningSettings(body)
         body.addView(label("Optional local permissions", 20f, R.color.text_main, true).apply { topMargin(15) })
         permissionCard(body, "Contacts • offline T9 search and contact dialing", Manifest.permission.READ_CONTACTS, 201)
         val savedFavorites = favorites.all().size
@@ -868,11 +834,12 @@ class DialerActivity : ComponentActivity() {
             AlertDialog.Builder(this)
                 .setTitle("Clear Dialer data on this device?")
                 .setMessage(
-                    "Clears favorite selections, keypad draft, search filters and Dialer caches. " +
+                    "Clears favorite selections, local screening rules, keypad draft, search filters and Dialer caches. " +
                         "Android contacts, carrier call history, SIM settings and permissions are not deleted."
                 )
                 .setPositiveButton("Clear local data") { _, _ ->
                     favorites.clear()
+                    screening.clear()
                     enteredNumber = ""
                     contactFilter = ""
                     recentSearch = ""
@@ -900,6 +867,77 @@ class DialerActivity : ComponentActivity() {
             }
         }
         body.addView(privacyPanel.apply { topMargin(14) })
+    }
+
+    private fun renderScreeningSettings(body: LinearLayout) {
+        body.addView(label("Call screening", 20f, R.color.text_main, true).apply { topMargin(15) })
+        val card = column(12).apply { background = rounded(R.color.surface, 20) }
+        if (Build.VERSION.SDK_INT < 29) {
+            card.addView(label("Local call screening requires Android 10 or later.", 14f, R.color.text_soft))
+            body.addView(card)
+            return
+        }
+        val roles = getSystemService(RoleManager::class.java)
+        val available = roles?.isRoleAvailable(RoleManager.ROLE_CALL_SCREENING) == true
+        val held = available && roles?.isRoleHeld(RoleManager.ROLE_CALL_SCREENING) == true
+        card.addView(label("Silence selected numbers", 17f, R.color.text_main, true))
+        card.addView(label(
+            "Only exact numbers you add are eligible. Calls remain answerable and visible in Android history. " +
+                "Unknown and emergency-related calls are not intentionally silenced. No online lookup.", 14f, R.color.text_soft))
+        card.addView(label(when {
+            !available -> "Screening role unavailable"
+            !held -> "Inactive · choose Android screening app"
+            screening.enabled() -> "Enabled · ${screening.numbers().size} selected numbers"
+            else -> "Disabled · ${screening.numbers().size} selected numbers"
+        }, 14f, R.color.text_main, true))
+        if (available && !held) {
+            card.addView(action("Choose screening app", R.color.brand, R.color.on_brand) {
+                try {
+                    startActivityForResult(roles.createRequestRoleIntent(RoleManager.ROLE_CALL_SCREENING), 302)
+                } catch (_: Exception) { showError("Android could not open screening settings.") }
+            })
+        }
+        if (held) {
+            card.addView(action(if (screening.enabled()) "Disable screening" else "Enable screening",
+                R.color.surface_tonal, R.color.text_main) {
+                if (screening.enabled()) { screening.setEnabled(false); render() }
+                else AlertDialog.Builder(this)
+                    .setTitle("Enable local call silencing?")
+                    .setMessage("Selected callers may not audibly ring. Calls remain answerable. Test on a secondary phone first.")
+                    .setPositiveButton("Enable") { _, _ -> screening.setEnabled(true); render() }
+                    .setNegativeButton("Cancel", null).show()
+            })
+        }
+        card.addView(action("Add number to silence list", R.color.surface_tonal, R.color.text_main) {
+            val edit = EditText(this).apply {
+                inputType = android.text.InputType.TYPE_CLASS_PHONE
+                hint = "Phone number"
+                contentDescription = "Number to silence"
+                setSingleLine(true)
+            }
+            AlertDialog.Builder(this).setTitle("Silence a specific number")
+                .setMessage("Use the full number as shown by the carrier, including country code if present.")
+                .setView(edit)
+                .setPositiveButton("Add") { _, _ ->
+                    if (!screening.add(edit.text.toString())) showError("Enter 7–15 digits, optionally with a leading +. Up to 100 numbers.")
+                    else render()
+                }.setNegativeButton("Cancel", null).show()
+        })
+        screening.numbers().sorted().forEach { number ->
+            card.addView(action("Remove $number", R.color.surface_tonal, R.color.text_main) {
+                AlertDialog.Builder(this).setTitle("Remove this number?")
+                    .setMessage(number).setPositiveButton("Remove") { _, _ -> screening.remove(number); render() }
+                    .setNegativeButton("Cancel", null).show()
+            })
+        }
+        if (screening.numbers().isNotEmpty()) {
+            card.addView(action("Clear silence list", R.color.surface_tonal, R.color.text_main) {
+                AlertDialog.Builder(this).setTitle("Clear all screening rules?")
+                    .setPositiveButton("Clear") { _, _ -> screening.clear(); render() }
+                    .setNegativeButton("Cancel", null).show()
+            })
+        }
+        body.addView(card)
     }
 
     /** Primary action stays reachable even when the keypad body must scroll. */

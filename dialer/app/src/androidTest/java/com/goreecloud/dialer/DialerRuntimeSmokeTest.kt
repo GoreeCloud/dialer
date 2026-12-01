@@ -18,6 +18,12 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.*
 import org.junit.Test
+import org.junit.Rule
+import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.semantics.SemanticsActions
 import org.junit.runner.RunWith
 
 /**
@@ -26,6 +32,7 @@ import org.junit.runner.RunWith
  */
 @RunWith(AndroidJUnit4::class)
 class DialerRuntimeSmokeTest {
+    @get:Rule val composeRule = createEmptyComposeRule()
     private fun descendants(root: View): Sequence<View> = sequence {
         yield(root)
         if (root is ViewGroup) {
@@ -111,6 +118,25 @@ class DialerRuntimeSmokeTest {
         } finally {
             store.remove(testContactId)
         }
+    }
+
+    @Test fun localScreeningIsOptInAndRulesCanBeRemoved() {
+        val store = LocalScreeningStore(InstrumentationRegistry.getInstrumentation().targetContext)
+        store.clear()
+        try {
+            assertFalse(store.enabled())
+            assertTrue(store.numbers().isEmpty())
+            assertFalse(store.add("911"))
+            assertTrue(store.add("+1 (202) 555-0132"))
+            assertTrue(store.add("+12025550132"))
+            assertEquals(setOf("+12025550132"), store.numbers())
+            assertFalse(store.enabled())
+            store.setEnabled(true)
+            assertTrue(store.enabled())
+            store.remove("+12025550132")
+            assertTrue(store.numbers().isEmpty())
+        } finally { store.clear() }
+        assertFalse(store.enabled())
     }
 
     @Test fun captureOfflineEmptyStateScreensForReview() {
@@ -199,27 +225,22 @@ class DialerRuntimeSmokeTest {
     @Test fun keypadDigitsDeleteAndLongPressZeroAreAccessibleWithoutCalling() {
         val scenario = ActivityScenario.launch(DialerActivity::class.java)
         try {
-            scenario.onActivity { activity ->
-                val root = activity.window.decorView
-                fun key(description: String): View = descendants(root).first {
-                    it.contentDescription?.toString() == description
-                }
-                val edit = descendants(root).filterIsInstance<EditText>().first()
-                assertEquals("", edit.text.toString())
-                key("2, ABC").performClick()
-                key("3, DEF").performClick()
-                key("Zero. Long press for plus").performClick()
-                assertEquals("230", edit.text.toString())
-                button(root, "⌫").performClick()
-                assertEquals("23", edit.text.toString())
-                assertTrue(key("Zero. Long press for plus").performLongClick())
-                assertEquals("23+", edit.text.toString())
-                assertTrue(button(root, "⌫").performLongClick())
-                assertEquals("", edit.text.toString())
+            fun assertDraft(expected: String) = scenario.onActivity { activity ->
+                assertEquals(expected, descendants(activity.window.decorView).filterIsInstance<EditText>().first().text.toString())
             }
-        } finally {
-            scenario.close()
-        }
+            assertDraft("")
+            composeRule.onNodeWithContentDescription("2, ABC").performClick()
+            composeRule.onNodeWithContentDescription("3, DEF").performClick()
+            composeRule.onNodeWithContentDescription("Zero. Long press for plus").performClick()
+            assertDraft("230")
+            scenario.onActivity { button(it.window.decorView, "⌫").performClick() }
+            assertDraft("23")
+            composeRule.onNodeWithContentDescription("Zero. Long press for plus")
+                .performSemanticsAction(SemanticsActions.OnLongClick)
+            assertDraft("23+")
+            scenario.onActivity { assertTrue(button(it.window.decorView, "⌫").performLongClick()) }
+            assertDraft("")
+        } finally { scenario.close() }
     }
 
 }

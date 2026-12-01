@@ -64,7 +64,7 @@ Do **not** use this preview as your sole trusted emergency dialer. Test with pro
 
 ## Planned, not implemented
 
-The broader product proposal includes call screening, on-device spam defenses, AI screening, text-based calling, translation, automatic transcripts and summaries, recording, intelligent voicemail, business menu assistance, video integrations, personal calling cards, and cross-device features. None of these is claimed to work in this preview. Android role restrictions, carrier capabilities, lawful consent and device/OEM testing remain prerequisites.
+The broader product proposal includes hard call blocking, automated on-device spam defenses, AI screening, text-based calling, translation, automatic transcripts and summaries, recording, intelligent voicemail, business menu assistance, video integrations, personal calling cards, and cross-device features. None of those advanced capabilities is claimed to work in this preview; the exact-number silencing feature is described below. Android role restrictions, carrier capabilities, lawful consent and device/OEM testing remain prerequisites.
 
 ## Verification gates before release
 
@@ -80,6 +80,29 @@ The broader product proposal includes call screening, on-device spam defenses, A
 
 ## First verified-scope Compose migration slice — work in progress
 
-The **read-only Settings → Privacy and safety panel** is being migrated to Compose inside the existing Android View screen. The app integrates a local source copy of the canonical [GoreeCloud UI Material 3 Expressive module](gc-ui-compose/UPSTREAM.md), using system light/dark appearance, the Lagoon palette, rounded surfaces and reduced-motion fallback. This does **not** mean the Dialer's primary UI is already Jetpack Compose: keypad, contacts, recents, Phone role and Telecom call screens remain the legacy Android View implementation and must be migrated under [issue #84](https://github.com/GoreeCloud/android-defaults/issues/84).
+The **Settings → Privacy and safety panel** was the first Compose migration slice inside the existing Android View screen. The app integrates a local source copy of the canonical [GoreeCloud UI Material 3 Expressive module](gc-ui-compose/UPSTREAM.md), using system light/dark appearance, the Lagoon palette, rounded surfaces and reduced-motion fallback. This does **not** mean the Dialer's primary UI is already Jetpack Compose: the number editor, contacts, recents, Phone role and Telecom call screens remain native Views and must be migrated under [issue #84](https://github.com/GoreeCloud/android-defaults/issues/84).
 
 The activity now uses AndroidX `ComponentActivity` for the supported ComposeView lifecycle; Phone-role requests, contacts/call-log permissions, calling/DTMF, provider reads, save-state, local favorites, emergency-routing delegation and notification paths are **unchanged**. This is a preview, not a certified Phone replacement. AGP 9.2.0, Gradle 9.4.1, Android SDK 37.1 and Kotlin Compose plugin 2.2.10 are used to compile the canonical source; `minSdk=26` and `targetSdk=35` stay unchanged. CI must pass Kotlin, lint, APK permission and API 26/35/36 disposable emulator tests. Physical carrier and emergency-safety acceptance remain unverified.
+
+## Standalone 0.2.2-dev — Compose keypad and local screening
+
+The keypad tile grid uses the pinned GoreeCloud UI Compose module and Lagoon accent.
+The native number editor, delete/long-press clear, T9 results, call bar and
+existing Telecom dispatch are retained. Compose semantics expose digit and letter
+labels and long-press zero; instrumentation exercises digit insertion and deletion.
+
+Settings → Call screening on Android 10+ has a separate OS screening-role
+request, explicit enablement, add/remove/clear controls and up to 100 exact
+numbers. Numbers are kept in app-private preferences, excluded from backup;
+no contacts, logs, or remote lookup are added. Formatting is normalized,
+but country-code variants and suffixes are never guessed. Incoming displayed
+telephone numbers are eligible only if exactly selected; unknown, outgoing,
+non-telephone and emergency-flagged calls are allowed. The service fails open
+on local decision errors and asks Android only to silence ringing, never
+to reject calls, remove history, or suppress notifications. Clearing Dialer
+local data clears the screening list and disables the feature. Android may
+not deliver every incoming call to screening depending on platform policy.
+Do not rely on the preview for emergency calls; physical role, ring, notification,
+emergency-callback, carrier and OEM acceptance remain required.
+
+Platform reference: https://developer.android.com/reference/android/telecom/CallScreeningService
