@@ -16,7 +16,7 @@ import androidx.compose.ui.unit.dp
 
 /** Native Compose tiles; editing and call dispatch remain owned by DialerActivity. */
 @Composable
-internal fun DialerKeypad(onDigit: (String) -> Unit) {
+internal fun DialerKeypad(assignedSlots: Set<Int>, onSpeedDial: (Int) -> Unit, onDigit: (String) -> Unit) {
     val keys = listOf(
         listOf("1" to "", "2" to "ABC", "3" to "DEF"),
         listOf("4" to "GHI", "5" to "JKL", "6" to "MNO"),
@@ -27,8 +27,10 @@ internal fun DialerKeypad(onDigit: (String) -> Unit) {
         keys.forEach { row ->
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 row.forEach { (digit, letters) ->
+                    val slot = digit.toIntOrNull()?.takeIf { it in assignedSlots }
                     val description = when {
                         digit == "0" -> "Zero. Long press for plus"
+                        slot != null -> "$digit, $letters. Long press to load speed dial"
                         letters.isEmpty() -> digit
                         else -> "$digit, $letters"
                     }
@@ -42,8 +44,16 @@ internal fun DialerKeypad(onDigit: (String) -> Unit) {
                                 .heightIn(min = 68.dp)
                                 .combinedClickable(
                                     role = Role.Button,
-                                    onLongClickLabel = if (digit == "0") "Insert plus" else null,
-                                    onLongClick = if (digit == "0") ({ onDigit("+") }) else null,
+                                    onLongClickLabel = when {
+                                        digit == "0" -> "Insert plus"
+                                        slot != null -> "Load speed dial"
+                                        else -> null
+                                    },
+                                    onLongClick = when {
+                                        digit == "0" -> ({ onDigit("+") })
+                                        slot != null -> ({ onSpeedDial(slot) })
+                                        else -> null
+                                    },
                                     onClick = { onDigit(digit) }
                                 )
                                 .semantics { contentDescription = description }

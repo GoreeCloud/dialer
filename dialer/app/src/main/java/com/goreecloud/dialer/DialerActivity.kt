@@ -52,6 +52,7 @@ class DialerActivity : ComponentActivity() {
     private var favoritesOnly = false
     private val favorites by lazy { FavoritesStore(applicationContext) }
     private val screening by lazy { LocalScreeningStore(applicationContext) }
+    private val speedDial by lazy { SpeedDialStore(applicationContext) }
     private var recentSearch = ""
     private var recentFilter = "All"
     private var openDtmfOnNextRender = false
@@ -61,7 +62,9 @@ class DialerActivity : ComponentActivity() {
     private val providerExecutor = BoundedProviderWorker()
     /** Update only current keypad matches without tearing down a focused editor. */
     private var refreshKeypadSuggestions: (() -> Unit)? = null
+    private var refreshRecentIdentities: (() -> Unit)? = null
     private var contacts: List<Contact>? = null
+    private var callerNameIndex: Map<String, String> = emptyMap()
     private var contactsLoading = false
     private var contactsFailed = false
     private var contactsCancellation: CancellationSignal? = null
@@ -190,6 +193,7 @@ class DialerActivity : ComponentActivity() {
         // Invalidate callbacks before stopping work; never post into a dead UI.
         invalidateProviderCaches()
         refreshKeypadSuggestions = null
+        refreshRecentIdentities = null
         providerExecutor.shutdownNow()
         super.onDestroy()
     }
@@ -202,6 +206,7 @@ class DialerActivity : ComponentActivity() {
         contactsGeneration.invalidate()
         recentsGeneration.invalidate()
         contacts = null
+        callerNameIndex = emptyMap()
         recentCalls = null
         contactsLoading = false
         recentsLoading = false
@@ -215,6 +220,7 @@ class DialerActivity : ComponentActivity() {
         contactsCancellation = null
         contactsGeneration.invalidate()
         contacts = null
+        callerNameIndex = emptyMap()
         contactsLoading = false
         contactsFailed = false
         render()
@@ -243,6 +249,7 @@ class DialerActivity : ComponentActivity() {
         }
         // Do not retain closures pointing at detached views after navigation.
         refreshKeypadSuggestions = null
+        refreshRecentIdentities = null
         root.removeAllViews()
         val largeText = resources.configuration.fontScale >= 1.3f
         val header = column(if (largeText) 12 else 20).apply {
@@ -354,13 +361,16 @@ class DialerActivity : ComponentActivity() {
                     dynamicWallpaperColors = false,
                     reduceMotion = !ValueAnimator.areAnimatorsEnabled()
                 ) {
-                    DialerKeypad { digit ->
-                        numberEdit.text.insert(numberEdit.selectionStart.coerceAtLeast(0), digit)
-                    }
+                    DialerKeypad(
+                        assignedSlots = speedDial.entries().keys,
+                        onSpeedDial = { slot -> speedDial.number(slot)?.let { loadSpeedDial(slot, it) } },
+                        onDigit = { digit -> numberEdit.text.insert(numberEdit.selectionStart.coerceAtLeast(0), digit) }
+                    )
                 }
             }
         }
         body.addView(keypad, LinearLayout.LayoutParams(-1, -2))
+        body.addView(action("Speed dial", R.color.surface_tonal, R.color.text_main) { showSpeedDial() })
         body.addView(label("Android handles emergency routing through the system Phone app.",
             13f, R.color.text_soft).apply { topMargin(12) })
     }
@@ -377,6 +387,7 @@ class DialerActivity : ComponentActivity() {
         val presentation = call.details.handlePresentation
         val canPresent = presentation == TelecomManager.PRESENTATION_ALLOWED
         val number = if (canPresent) call.details.handle?.schemeSpecificPart.orEmpty() else ""
+        if (canPresent && number.isNotBlank() && allowed(Manifest.permission.READ_CONTACTS)) queryContacts()
         val name = if (!canPresent) {
             when (presentation) {
                 TelecomManager.PRESENTATION_RESTRICTED -> "Private caller"
@@ -384,11 +395,10 @@ class DialerActivity : ComponentActivity() {
                 else -> "Unknown caller"
             }
         } else {
-            call.details.callerDisplayName?.toString()?.takeIf { it.isNotBlank() }
-                ?: queryContacts().firstOrNull {
-                    it.number.filter(Char::isDigit) == number.filter(Char::isDigit)
-                }?.name
-                ?: number.ifEmpty { "Unknown caller" }
+            CallerIdentity.presentedName(
+                call.details.callerDisplayNamePresentation == TelecomManager.PRESENTATION_ALLOWED,
+                call.details.callerDisplayName?.toString()
+            ) ?: localCallerName(number) ?: number.ifEmpty { "Unknown caller" }
         }
         val state = when (call.state) {
             Call.STATE_RINGING -> "Incoming call"
@@ -404,10 +414,10 @@ class DialerActivity : ComponentActivity() {
         if (number.isNotBlank() && number != name) pane.addView(label(number, 16f, R.color.text_soft))
         body.addView(pane)
         if (ringing) {
-            body.addView(action("Answer", R.color.positive, R.color.surface) {
+            body.addView(action("Answer", R.color.positive, R.color.on_positive) {
                 call.answer(VideoProfile.STATE_AUDIO_ONLY)
             }.apply { topMargin(24) })
-            body.addView(action("Decline", R.color.negative, R.color.surface) {
+            body.addView(action("Decline", R.color.negative, R.color.on_negative) {
                 call.reject(false, null)
             }.apply { topMargin(10) })
             return
@@ -464,7 +474,7 @@ class DialerActivity : ComponentActivity() {
                 other.unhold()
             }.apply { topMargin(10) })
         }
-        body.addView(action("End call", R.color.negative, R.color.surface) {
+        body.addView(action("End call", R.color.negative, R.color.on_negative) {
             call.disconnect()
         }.apply { topMargin(22) })
     }
@@ -584,6 +594,19 @@ class DialerActivity : ComponentActivity() {
             })
         }
 
+        if (!recentsFailed) {
+            val summary = ComposeView(this).apply {
+                setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnDetachedFromWindow)
+                setContent {
+                    GoreeCloudExpressiveTheme(accent = GoreeAccent.Lagoon,
+                        dynamicWallpaperColors = false, reduceMotion = !ValueAnimator.areAnimatorsEnabled()) {
+                        RecentInsightsPanel(RecentInsights.from(calls.map { it.type }))
+                    }
+                }
+            }
+            body.addView(summary, LinearLayout.LayoutParams(-1, -2))
+        }
+        if (allowed(Manifest.permission.READ_CONTACTS)) queryContacts()
         val options = listOf("All", "Missed", "Incoming", "Outgoing", "Declined")
         val filterStrip = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         options.forEach { option ->
@@ -608,9 +631,9 @@ class DialerActivity : ComponentActivity() {
         })
 
         val search = EditText(this).apply {
-            hint = "Find a number in recent calls"
-            contentDescription = "Search recent call numbers"
-            inputType = android.text.InputType.TYPE_CLASS_PHONE
+            hint = "Find a name or number"
+            contentDescription = "Search recent calls"
+            inputType = android.text.InputType.TYPE_CLASS_TEXT
             setSingleLine(true)
             setTextColor(color(R.color.text_main))
             setText(recentSearch)
@@ -629,7 +652,13 @@ class DialerActivity : ComponentActivity() {
                     else -> true
                 }
             }
-            .filter { it.visibleNumber().contains(recentSearch.trim(), ignoreCase = true) }
+            .filter { entry ->
+                val term = recentSearch.trim()
+                val visible = entry.visibleNumber()
+                term.isEmpty() || (visible.isNotBlank() &&
+                    (visible.contains(term, ignoreCase = true) ||
+                        localCallerName(visible)?.contains(term, ignoreCase = true) == true))
+            }
             .take(60)
             .toList()
         fun fillResults() {
@@ -648,7 +677,9 @@ class DialerActivity : ComponentActivity() {
                 }
                 val number = entry.visibleNumber().ifBlank { "Private or unknown" }
                 val card = column(8).apply { background = rounded(R.color.surface, 18) }
-                card.addView(label(number, 17f, R.color.text_main, true))
+                val name = localCallerName(entry.visibleNumber())
+                card.addView(label(name ?: number, 17f, R.color.text_main, true))
+                if (name != null) card.addView(label(number, 14f, R.color.text_soft))
                 card.addView(label("$kind · ${DateUtils.getRelativeTimeSpanString(entry.whenMs)} · ${entry.seconds}s",
                     13f, R.color.text_soft))
                 if (entry.visibleNumber().isNotBlank()) {
@@ -674,6 +705,7 @@ class DialerActivity : ComponentActivity() {
             override fun afterTextChanged(s: Editable?) {}
         })
         fillResults()
+        refreshRecentIdentities = { if (screen == "recents" && results.parent != null) fillResults() }
     }
 
     private fun renderContacts(body: LinearLayout) {
@@ -802,6 +834,7 @@ class DialerActivity : ComponentActivity() {
             requestPhoneRole()
         })
         body.addView(status)
+        body.addView(action("Manage speed dial", R.color.surface_tonal, R.color.text_main) { showSpeedDial() })
         renderScreeningSettings(body)
         body.addView(label("Optional local permissions", 20f, R.color.text_main, true).apply { topMargin(15) })
         permissionCard(body, "Contacts • offline T9 search and contact dialing", Manifest.permission.READ_CONTACTS, 201)
@@ -834,12 +867,13 @@ class DialerActivity : ComponentActivity() {
             AlertDialog.Builder(this)
                 .setTitle("Clear Dialer data on this device?")
                 .setMessage(
-                    "Clears favorite selections, local screening rules, keypad draft, search filters and Dialer caches. " +
+                    "Clears favorite selections, speed dial, local screening rules, keypad draft, search filters and Dialer caches. " +
                         "Android contacts, carrier call history, SIM settings and permissions are not deleted."
                 )
                 .setPositiveButton("Clear local data") { _, _ ->
                     favorites.clear()
                     screening.clear()
+                    speedDial.clear()
                     enteredNumber = ""
                     contactFilter = ""
                     recentSearch = ""
@@ -867,6 +901,70 @@ class DialerActivity : ComponentActivity() {
             }
         }
         body.addView(privacyPanel.apply { topMargin(14) })
+    }
+
+    private fun localCallerName(number: String): String? {
+        if (number.isBlank() || !allowed(Manifest.permission.READ_CONTACTS)) return null
+        return SpeedDialPolicy.number(number)?.let { callerNameIndex[it] }
+    }
+
+    private fun loadSpeedDial(slot: Int, expected: String) {
+        // Do not call from a shortcut. Require explicit confirmation when replacing a draft.
+        if (speedDial.number(slot) != expected) return
+        fun load() {
+            if (speedDial.number(slot) != expected) return
+            enteredNumber = expected
+            screen = "keypad"
+            render()
+        }
+        if (enteredNumber.isNotBlank() && enteredNumber != expected) {
+            AlertDialog.Builder(this).setTitle("Replace current number?")
+                .setMessage("Load speed dial $slot: $expected. No call will be placed.")
+                .setPositiveButton("Load") { _, _ -> load() }
+                .setNegativeButton("Cancel", null).show()
+        } else load()
+    }
+
+    private fun showSpeedDial() {
+        val slots = SpeedDialPolicy.slots.toList()
+        val labels = slots.map { slot -> "$slot  ·  " + (speedDial.number(slot) ?: "Not assigned") }
+        AlertDialog.Builder(this).setTitle("Speed dial")
+            .setItems(labels.toTypedArray()) { _, index -> showSpeedDialSlot(slots[index]) }
+            .setNegativeButton("Close", null).show()
+    }
+
+    private fun showSpeedDialSlot(slot: Int) {
+        val existing = speedDial.number(slot)
+        val builder = AlertDialog.Builder(this).setTitle("Speed dial $slot")
+        if (existing == null) {
+            showSpeedDialEditor(slot)
+            return
+        }
+        builder.setMessage("$existing\nLoad into keypad without placing a call, edit, or remove.")
+            .setPositiveButton("Load number") { _, _ -> loadSpeedDial(slot, existing) }
+            .setNeutralButton("Edit") { _, _ -> showSpeedDialEditor(slot) }
+            .setNegativeButton("Remove") { _, _ ->
+                AlertDialog.Builder(this).setTitle("Remove shortcut $slot?")
+                    .setPositiveButton("Remove") { _, _ -> speedDial.remove(slot); render() }
+                    .setNegativeButton("Cancel", null).show()
+            }.show()
+    }
+
+    private fun showSpeedDialEditor(slot: Int) {
+        val edit = EditText(this).apply {
+            inputType = android.text.InputType.TYPE_CLASS_PHONE
+            setSingleLine(true)
+            hint = "Full phone number"
+            contentDescription = "Speed dial number"
+            setText(speedDial.number(slot) ?: "")
+        }
+        AlertDialog.Builder(this).setTitle("Assign speed dial $slot")
+            .setMessage("Saved only on this device. Use 7–15 digits, optionally with a leading +. Loading a shortcut never places a call.")
+            .setView(edit)
+            .setPositiveButton("Save") { _, _ ->
+                if (speedDial.assign(slot, edit.text.toString())) render()
+                else showError("Enter a valid full phone number.")
+            }.setNegativeButton("Cancel", null).show()
     }
 
     private fun renderScreeningSettings(body: LinearLayout) {
@@ -947,7 +1045,7 @@ class DialerActivity : ComponentActivity() {
         val bar = LinearLayout(this).apply {
             setPadding(dp(22), dp(4), dp(22), dp(4))
         }
-        val call = action("Call", R.color.positive, R.color.surface) { placeCall() }
+        val call = action("Call", R.color.positive, R.color.on_positive) { placeCall() }
         call.contentDescription = "Place phone call"
         bar.addView(call, LinearLayout.LayoutParams(-1, height))
         root.addView(bar)
@@ -1038,14 +1136,18 @@ class DialerActivity : ComponentActivity() {
                     list.clear()
                     failed = true
                 }
+                val nameIndex = if (failed) emptyMap()
+                    else CallerIdentity.index(list.map { it.name to it.number })
                 runOnUiThread {
                     if (!contactsGeneration.isCurrent(generation) || isFinishing || isDestroyed) return@runOnUiThread
                     // Permissions can be revoked while the provider query runs.
                     if (!allowed(Manifest.permission.READ_CONTACTS)) {
                         contacts = emptyList()
+                        callerNameIndex = emptyMap()
                         contactsFailed = false
                     } else {
                         contacts = list
+                        callerNameIndex = nameIndex
                         contactsFailed = failed
                     }
                     contactsCancellation = null
@@ -1056,6 +1158,8 @@ class DialerActivity : ComponentActivity() {
                     val updateResults = if (typingNumber) refreshKeypadSuggestions else null
                     if (updateResults != null) {
                         updateResults()
+                    } else if (screen == "recents") {
+                        refreshRecentIdentities?.invoke()
                     } else if (screen == "contacts" || screen == "keypad" || screen == "call") {
                         render()
                     }
@@ -1067,6 +1171,7 @@ class DialerActivity : ComponentActivity() {
                 contactsCancellation?.cancel()
                 contactsCancellation = null
                 contacts = emptyList()
+                callerNameIndex = emptyMap()
                 contactsLoading = false
                 contactsFailed = true
             }
