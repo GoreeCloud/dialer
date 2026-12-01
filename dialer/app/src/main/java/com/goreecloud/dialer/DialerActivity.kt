@@ -382,11 +382,13 @@ class DialerActivity : ComponentActivity() {
             else -> renderKeypad(body)
         }
         if (screen == "keypad") {
-            addCallBar(body)
             body.addView(label("Emergency routing is managed by Android.", 11f, R.color.text_soft).apply { gravity = Gravity.CENTER })
             body.gravity = Gravity.CENTER_VERTICAL
         }
         spaceChildren(body, if (screen == "keypad") 8 else 10)
+        // Keep calling controls outside the weighted scroll body so large text
+        // and secondary actions cannot push the primary call action off-screen.
+        if (screen == "keypad") addCallBar(root)
         if (screen != "call" && screen != "profile") addDock()
         else if (screen == "call") body.addView(action("Back to keypad", R.color.surface_tonal, R.color.text_main) {
             screen = "keypad"; render()
@@ -1825,11 +1827,11 @@ class DialerActivity : ComponentActivity() {
     }
 
     /** Primary action stays reachable even when the keypad body must scroll. */
-    private fun addCallBar(body: LinearLayout) {
+    private fun addCallBar(parent: LinearLayout) {
         val scale = resources.configuration.fontScale.coerceIn(1f, 3f)
         val height = dp(maxOf(56, (52f * scale).toInt()))
         val bar = LinearLayout(this).apply {
-            setPadding(0, dp(2), 0, dp(2))
+            setPadding(dp(16), dp(2), dp(16), dp(2))
         }
         val call = action("Call", R.color.positive, R.color.on_positive) { placeCall() }
         call.contentDescription = "Place phone call"
@@ -1840,7 +1842,7 @@ class DialerActivity : ComponentActivity() {
         val sim = action("SIM", R.color.surface_tonal, R.color.text_main) { chooseSimForCall() }
         sim.contentDescription = "Call using SIM"
         bar.addView(sim, LinearLayout.LayoutParams(dp(if (scale >= 1.3f) 84 else 64), height).apply { marginStart = dp(8) })
-        body.addView(bar)
+        parent.addView(bar, LinearLayout.LayoutParams(-1, -2))
     }
 
     private fun addDock() {

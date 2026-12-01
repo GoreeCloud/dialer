@@ -57,7 +57,10 @@ class DialerRuntimeSmokeTest {
                 val call = button(root, "Call")
                 assertTrue(call.isShown)
                 assertTrue(generateSequence<android.view.View>(call) { it.parent as? android.view.View }
-                    .any { it is android.widget.ScrollView })
+                    .none { it is android.widget.ScrollView })
+                val visibleCall = android.graphics.Rect()
+                assertTrue(call.getGlobalVisibleRect(visibleCall))
+                assertEquals(call.height, visibleCall.height())
                 assertTrue(call.compoundDrawables.all { it == null })
                 assertTrue(call.gravity and android.view.Gravity.HORIZONTAL_GRAVITY_MASK == android.view.Gravity.CENTER_HORIZONTAL)
                 assertTrue(textExists(root, "Private by default"))
