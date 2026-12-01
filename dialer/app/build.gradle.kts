@@ -11,8 +11,8 @@ android {
         applicationId = "com.goreecloud.dialer"
         minSdk = 26
         targetSdk = 35
-        versionCode = 6
-        versionName = "0.2.5-dev"
+        versionCode = 7
+        versionName = "0.2.6-dev"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
     compileOptions {
@@ -29,6 +29,7 @@ kotlin {
 }
 dependencies {
     implementation(project(":gc-ui-compose"))
+    implementation("com.squareup.okhttp3:okhttp:4.12.0")
     implementation("androidx.activity:activity-compose:1.12.3")
     implementation("androidx.compose.ui:ui:1.13.0")
     implementation("androidx.compose.foundation:foundation:1.13.0")

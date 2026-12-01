@@ -188,3 +188,11 @@ images, new permissions, remote lookups or server deployment are involved.
 Visual and interaction acceptance on a physical phone remains required.
 
 Consecutive visible exact-number calls of the same type and local calendar day are grouped; the overflow menu exposes the individual records. Withheld callers are never grouped. Settings subpages support Android Back.
+
+## Standalone 0.2.6-dev — Radicale read-only directory
+
+Contacts → Radicale contacts or Settings → Radicale contacts opens a separate explicit login to the existing HTTPS Radicale service. No automatic login or read at launch. Refresh is manual. The app uses the same reviewed host, user root and safe path conventions as GoreeCloud Contacts (MIT source e12901b). Only PROPFIND and REPORT are issued. TLS uses normal Android trust; redirects and cleartext are disabled. No writes, third-party photos, credential logging, automatic contact exports or background/call-triggered requests. No authentication secrets are committed.
+
+The read is bounded to 12 address books, 1500 vCards, 32 MiB total response data and 3000 directory rows. Over-limit or failed reads do not replace the previous complete session snapshot. Names, phones, email, organization, title and favorite flag are projected from the vCard; groups, archived and trashed cards are excluded. Embedded JPEG/PNG photos follow the upstream 96 KiB limit, dimensions are validated, thumbnails are sampled and total bitmap memory is bounded. External photo references are not downloaded. Names/photos used for caller identification require exact visible telephone-number matches; ambiguous identities do not resolve. Photos are hidden in the live-call pane on a locked device. Android contacts access is optional and separate. Remote favorites are read from the server; no remote editing. Contact profiles with no supported telephone number can be viewed but not called.
+
+This first implementation is session-only: login, directory and photos are held in memory, lost when Activity is destroyed (including rotation) or disconnected. No encrypted persistent cache or shared account credentials yet; reconnect as needed. Authenticated production read and physical device acceptance remain open. Server health/anonymous 401 verified without reading personal address books. Existing screening/Telecom policy is unchanged.

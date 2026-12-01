@@ -6,7 +6,7 @@ Native, open-source Android phone application for the GoreeCloud family ecosyste
 
 - Offline keypad, T9 contacts, favorites, speed dial and filtered recents with local contact names and bounded call statistics.
 - Android Telecom default-phone integration and live call controls.
-- No Internet permission, advertising, analytics, account requirement, or server.
+- Optional read-only Radicale CardDAV over HTTPS; no advertising, analytics, required account, or new server. Cellular and Android-contact functionality works disconnected.
 - Optional exact-number call silencing on Android 10+ with separate Android screening role and explicit enablement; no automatic rejection or remote lookup.
 - Android 8+ (API 26); carrier and OEM feature availability varies.
 
@@ -41,3 +41,8 @@ No server is necessary for the core app. Optional future integration requires se
 - This is a hybrid native View/Compose redesign; full Compose conversion and real-phone accessibility acceptance remain open.
 
 Consecutive visible exact-number calls of the same type and local calendar day are grouped; the overflow menu exposes the individual records. Withheld callers are never grouped. Settings subpages support Android Back.
+
+### 0.2.6-dev Radicale directory
+Open Contacts → Radicale contacts (also in Settings). Enter the existing Radicale username and password directly in the app. Connect and Refresh explicitly read address books beneath the authenticated user's root at https://radicale.goreecloud.com. Contacts with phone numbers, multiple numbers, email, organization, title, favorites and supported embedded JPEG/PNG photos are available alongside Android contacts. Archived, trashed and group cards are excluded. Caller identification remains exact and local to loaded snapshots; no network request during calls or screening. Remote profiles are read-only and not inserted into Android Contacts. External image URIs are never fetched. The session is memory-only; Activity recreation or disconnect clears it. Android INTERNET permission is now required for this user-selected feature. No new server or contacts write permission.
+
+Adapted read-only CardDAV and vCard/photo validation from GoreeCloud/contacts at e12901b3265ef8828a6b3448e2110de7d178ec5c under the same MIT copyright/license. No authenticated production contact data used in CI.
