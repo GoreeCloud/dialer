@@ -93,6 +93,39 @@ class DialerRuntimeSmokeTest {
         }
     }
 
+    @Test fun contactsUsesCompactToolbarAndRadicaleManagementLivesInSettings() {
+        val scenario = ActivityScenario.launch(DialerActivity::class.java)
+        try {
+            composeRule.onNodeWithText("Contacts").performClick()
+            scenario.onActivity { activity ->
+                val root = activity.window.decorView
+                val buttons = descendants(root).filterIsInstance<Button>().toList()
+                val selector = buttons.single { it.contentDescription?.toString() == "Contact view, All contacts selected" }
+                val create = buttons.single { it.contentDescription?.toString() == "Create contact" }
+                val overflow = buttons.single { it.contentDescription?.toString() == "More contact actions" }
+                assertSame(selector.parent, create.parent)
+                assertSame(selector.parent, overflow.parent)
+                assertTrue(selector.isClickable && create.isClickable && overflow.isClickable)
+                assertFalse(textExists(root, "Radicale contacts"))
+                assertFalse(buttons.any { it.text.toString() == "Open Contacts" || it.text.toString().startsWith("Address book:") })
+                assertTrue(descendants(root).filterIsInstance<EditText>().any { it.hint?.toString() == "Search contacts" })
+            }
+            composeRule.onNodeWithText("Settings").performClick()
+            scenario.onActivity { activity ->
+                val root = activity.window.decorView
+                val radicale = descendants(root).first { view ->
+                    view.contentDescription?.toString()?.startsWith("Radicale contacts, ") == true && view.isClickable
+                }
+                radicale.performClick()
+                assertTrue(textExists(root, "radicale.goreecloud.com · Read-only"))
+                assertTrue(button(root, "‹  Settings").isClickable)
+                assertTrue(descendants(root).filterIsInstance<Button>().any {
+                    it.text.toString() in setOf("Connect Radicale", "Refresh contacts", "Manage saved session", "Opening contacts…")
+                })
+            }
+        } finally { scenario.close() }
+    }
+
     @Test fun telIntentPopulatesKeypadWithoutPlacingCall() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val intent = Intent(Intent.ACTION_DIAL, Uri.parse("tel:+14155550123")).apply {
