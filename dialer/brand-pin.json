@@ -1,0 +1,12 @@
+{
+  "repository": "GoreeCloud/brand-assets",
+  "revision": "8c9979683ec0a36766ca9784850730b70b49a266",
+  "product": "products/dialer",
+  "approved": "2026-12-01",
+  "sha256": {
+    "app/src/main/res/drawable/dialer_launcher_foreground.xml": "79d8003dcce00f9825d11e6881d239778c8606691b664429de6c5716eea3b5af",
+    "app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml": "3107f2715434276ebef6720c782f66ccf9ccb20a22f862ac605795d9d98bd8c7",
+    "app/src/main/res/values/launcher_colors.xml": "113f78391f3744074d486ec4db92dcde1199d5a1de6c114c5107d042d09ac277",
+    "app/src/main/assets/licenses/MATERIAL-ICONS-LICENSE.txt": "58d1e17ffe5109a7ae296caafcadfdbe6a7d176f0bc4ab01e12a689b0499d8bd"
+  }
+}
