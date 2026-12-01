@@ -78,7 +78,10 @@ internal class RadicaleVault(context: Context) {
                     EmbeddedContactPhoto(mime,b)
                 } else null
                 RadicaleCard(o.getString("name"),strings("phones",32),strings("emails",16),
-                    o.getString("org"),o.getString("title"),o.getBoolean("favorite"),photo)
+                    o.getString("org"),o.getString("title"),o.getBoolean("favorite"),photo,
+                    o.optString("bookId"), o.optString("bookName"), o.optString("nickname"),
+                    if (o.has("addresses")) strings("addresses",8) else emptyList(),
+                    o.optString("birthday"), if (o.has("websites")) strings("websites",8) else emptyList())
             }
             Session(user,password,cards,root.getLong("saved"))
         } finally { plain.fill(0) }
@@ -91,6 +94,9 @@ internal class RadicaleVault(context: Context) {
             val o = JSONObject().put("name",card.name).put("phones",JSONArray(card.phones))
                 .put("emails",JSONArray(card.emails)).put("org",card.organization)
                 .put("title",card.title).put("favorite",card.favorite)
+                .put("bookId",card.bookId).put("bookName",card.bookName).put("nickname",card.nickname)
+                .put("addresses",JSONArray(card.addresses)).put("birthday",card.birthday)
+                .put("websites",JSONArray(card.websites))
             card.photo?.let { o.put("mime",it.mime).put("photo",Base64.getEncoder().encodeToString(it.bytes)) }
             cards.put(o)
         }
