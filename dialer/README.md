@@ -134,3 +134,39 @@ the notification icon or Telecom calling path.
 
 Physical carrier, lock-screen, SIM, accessibility, launcher and emergency
 routing/callback acceptance remain pending.
+
+## Standalone 0.2.4-dev
+
+Explicit SIM selection and carrier voicemail access use Android Telecom's
+enabled cellular phone accounts. READ_PHONE_STATE is requested only for
+these optional features; the ordinary Call action does not require it.
+No SIM identifiers or voicemail numbers are persisted by Dialer. A chosen
+account is checked again before dispatch; emergency, short code, MMI and
+unclassified targets retain Android routing. Android-requested account
+selection uses Telecom's offered handles without persisting a default.
+Voicemail loads a carrier-provided number after confirmation; it does not
+automatically dial and is not carrier visual voicemail.
+
+Screening adds exact-number allowlist and separate experimental hard-block
+list, both bounded to 100 entries. The master screening role/toggle and
+separate hard-block opt-in are required; disabling screening disables hard
+blocking. Allowlisted numbers override all other rules. Withheld,
+non-telephone, outgoing and emergency-flagged calls are allowed; failure
+of the extra Android emergency check fails open for hard rejection.
+No history or notification suppression is requested. Android decides
+whether a call is eligible and may still route voicemail; physical carrier,
+emergency-callback and OEM validation remain mandatory. Keep hard blocking
+off on a primary phone until tested.
+
+The shared GoreeFloatingNavigationBar is used at normal font scales; the
+existing native dock is retained at 1.3x and above pending large-text
+acceptance. Existing keypad and call controls remain functional paths.
+
+CI recovery for exact emulator-owned System UI ANR uses Wait, not Close,
+and still requires fresh accessibility evidence. No physical-device
+automation or broad dialog dismissal is allowed.
+
+Platform references:
+- https://developer.android.com/reference/android/telecom/TelecomManager
+- https://developer.android.com/reference/android/telephony/TelephonyManager
+- https://developer.android.com/reference/android/telecom/CallScreeningService.CallResponse.Builder

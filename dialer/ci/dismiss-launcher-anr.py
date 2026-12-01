@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Return the center of the *specific* Pixel Launcher ANR 'Close app' action.
+"""Return a safe action for two exact disposable-emulator system ANR dialogs.
 
 Never interacts with Android itself. Called only by disposable-emulator CI
 after a UIAutomator hierarchy is captured. Unknown dialogs produce no output.
@@ -19,10 +19,18 @@ def dismiss_coordinates(xml: str):
     nodes = list(root.iter("node"))
     text = [node.get("text", "") for node in nodes]
     # Never dismiss Dialer, privacy, permission or carrier dialogs.
-    if not any("Pixel Launcher" in item and "responding" in item for item in text):
+    system_ui = any(node.get("text", "").strip() == "System UI isn't responding"
+                    and node.get("package") == "android" for node in nodes)
+    launcher = any(item.strip() == "Pixel Launcher isn't responding" for item in text)
+    if system_ui and launcher:
         return None
+    if not system_ui and not launcher:
+        return None
+    target = "Wait" if system_ui else "Close app"
     for node in nodes:
-        if node.get("text", "").strip() != "Close app":
+        if node.get("text", "").strip() != target:
+            continue
+        if system_ui and node.get("package") != "android":
             continue
         match = BOUNDS.fullmatch(node.get("bounds", ""))
         if not match:

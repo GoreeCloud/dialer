@@ -8,13 +8,13 @@ from xml.sax.saxutils import escape
 PARSER = Path(__file__).resolve().parents[1] / "dismiss-launcher-anr.py"
 
 
-def run_parser(title, button="Close app", bounds="[100,200][300,240]"):
+def run_parser(title, button="Close app", bounds="[100,200][300,240]", package="android"):
     safe_title = escape(title, {'"': '&quot;'})
     safe_button = escape(button, {'"': '&quot;'})
     xml = (
         '<hierarchy rotation="0">'
-        f'<node text="{safe_title}" bounds="[0,0][400,500]"/>'
-        f'<node text="{safe_button}" bounds="{bounds}"/>'
+        f'<node text="{safe_title}" package="{package}" bounds="[0,0][400,500]"/>'
+        f'<node text="{safe_button}" package="{package}" bounds="{bounds}"/>'
         '</hierarchy>'
     )
     return subprocess.run([sys.executable, str(PARSER)], input=xml, text=True,
@@ -26,6 +26,11 @@ class PixelLauncherAnrTests(unittest.TestCase):
         r = run_parser("Pixel Launcher isn't responding")
         self.assertEqual(r.returncode, 0)
         self.assertEqual(r.stdout.strip(), "200 220")
+
+    def test_system_ui_wait_only(self):
+        self.assertEqual(run_parser("System UI isn't responding", button="Wait").stdout.strip(), "200 220")
+        self.assertEqual(run_parser("System UI isn't responding", button="Close app").stdout, "")
+        self.assertEqual(run_parser("System UI isn't responding", button="Wait", package="com.goreecloud.dialer").stdout, "")
 
     def test_dialer_anr_is_never_dismissed(self):
         self.assertEqual(run_parser("GoreeCloud Dialer isn't responding").stdout, "")
