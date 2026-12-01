@@ -48,7 +48,7 @@ import com.goreecloud.ui.material3.GoreeAccent
 
 /**
  * Native Android UI with a persistent floating bottom dock.
- * No personal information is sent outside the device by this application.
+ * Optional Radicale reads use the fixed HTTPS contact server; no contact uploads.
  */
 class DialerActivity : ComponentActivity() {
     private lateinit var root: LinearLayout
@@ -79,6 +79,25 @@ class DialerActivity : ComponentActivity() {
     private var rememberedLogin: Pair<String, String>? = null
     private var remoteGeneration = 0L
     private var remoteLoading = false
+    private val syncPrefs by lazy { getSharedPreferences("radicale_sync", MODE_PRIVATE) }
+    private val syncHandler = android.os.Handler(android.os.Looper.getMainLooper())
+    private var resumedForSync = false
+    private var nextRadicaleRefresh = 0L
+    private var lastRadicaleSuccess = 0L
+    private val syncTick = object : Runnable {
+        override fun run() {
+            if (!resumedForSync || isFinishing || isDestroyed) return
+            val now = android.os.SystemClock.elapsedRealtime()
+            val unlocked = getSystemService(android.app.KeyguardManager::class.java)?.isKeyguardLocked == false
+            if (RadicaleRefreshPolicy.due(syncPrefs.getBoolean("enabled", false), rememberedLogin != null,
+                    hasWindowFocus(), screen == "contacts", unlocked, CallSession.foreground() != null,
+                    remoteLoading, now, nextRadicaleRefresh)) {
+                // Do not tear down an active search editor or popup.
+                if (currentFocus !is EditText) refreshRadicale(automatic = true)
+            }
+            if (resumedForSync) syncHandler.postDelayed(this, RadicaleRefreshPolicy.TICK_MS)
+        }
+    }
     private var remoteStatus = "Not connected"
     private var contactBookFilter: String? = null
     private var remoteContacts: List<Contact> = emptyList()
@@ -218,6 +237,15 @@ class DialerActivity : ComponentActivity() {
         super.onResume()
         invalidateProviderCaches()
         if (::root.isInitialized) render()
+        resumedForSync = true
+        syncHandler.removeCallbacks(syncTick)
+        syncHandler.postDelayed(syncTick, 5000L)
+    }
+
+    override fun onPause() {
+        resumedForSync = false
+        syncHandler.removeCallbacks(syncTick)
+        super.onPause()
     }
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<String>, results: IntArray) {
@@ -231,6 +259,8 @@ class DialerActivity : ComponentActivity() {
         invalidateProviderCaches()
         refreshKeypadSuggestions = null
         refreshRecentIdentities = null
+        resumedForSync = false
+        syncHandler.removeCallbacks(syncTick)
         remoteGeneration++
         remoteClient?.close()
         remoteClient = null
@@ -852,7 +882,8 @@ class DialerActivity : ComponentActivity() {
             results.removeAllViews()
             val term = contactFilter.trim()
             val saved = favorites.all()
-            val found = all.asSequence()
+            val currentContacts = availableContacts()
+            val found = currentContacts.asSequence()
                 .filter { RadicaleBrowser.visible(contactBookFilter, it.remote) }
                 .filter { !favoritesOnly || it.remote?.favorite == true || it.id.toString() in saved }
                 .filter { entry ->
@@ -891,7 +922,7 @@ class DialerActivity : ComponentActivity() {
                     }) else null, options, entry.photo))
                 results.addView(separator())
             }
-            if (term.isEmpty() && all.size > 70)
+            if (term.isEmpty() && currentContacts.size > 70)
                 results.addView(label("Showing 70 contacts. Search to find more.", 13f, R.color.text_soft))
         }
         search.addTextChangedListener(object : TextWatcher {
@@ -1058,6 +1089,9 @@ class DialerActivity : ComponentActivity() {
     }
 
     private fun disconnectRadicale() {
+        syncPrefs.edit().remove("enabled").commit()
+        nextRadicaleRefresh = 0L
+        lastRadicaleSuccess = 0L
         remoteGeneration++
         remoteClient?.close()
         remoteClient = null
@@ -1085,8 +1119,27 @@ class DialerActivity : ComponentActivity() {
             } else showRadicaleLogin()
             return
         }
+        val controls = column(16)
+        val stamp = if (lastRadicaleSuccess > 0L) java.text.DateFormat.getDateTimeInstance().format(java.util.Date(lastRadicaleSuccess)) else "Not yet"
+        controls.addView(label("Last successful refresh: $stamp", 14f, R.color.text_soft))
+        val auto = android.widget.CheckBox(this).apply {
+            text = "Automatically refresh while viewing Contacts"
+            isEnabled = rememberedLogin != null && remoteVault.exists()
+            isChecked = isEnabled && syncPrefs.getBoolean("enabled", false)
+            setOnCheckedChangeListener { _, checked ->
+                if (isEnabled) {
+                    syncPrefs.edit().putBoolean("enabled", checked).apply()
+                    if (checked) nextRadicaleRefresh = android.os.SystemClock.elapsedRealtime()
+                }
+            }
+        }
+        controls.addView(auto)
+        controls.addView(label(if (auto.isEnabled)
+            "Every 15 minutes while Contacts is open and idle. No background sync or call-triggered requests. Failed reads retry after 5 minutes."
+            else "Remember sign-in and complete a successful refresh to enable automatic refresh.", 13f, R.color.text_soft))
         AlertDialog.Builder(this).setTitle("Radicale contacts")
-            .setMessage("$remoteStatus\nRead-only · https://radicale.goreecloud.com\nRefresh reads the server. Disconnect erases saved credentials and contacts. Remembered sessions use encrypted device storage.")
+            .setMessage("$remoteStatus\nRead-only · https://radicale.goreecloud.com\nDisconnect erases saved credentials and contacts.")
+            .setView(controls)
             .setPositiveButton("Refresh") { _, _ -> if (!remoteLoading) refreshRadicale() }
             .setNeutralButton("Disconnect") { _, _ -> disconnectRadicale(); render() }
             .setNegativeButton("Close", null).show()
@@ -1168,6 +1221,9 @@ class DialerActivity : ComponentActivity() {
                 if (restored != null) {
                     val (session, rows) = restored
                     rememberedLogin = session.user to session.password
+                    lastRadicaleSuccess = session.savedAt
+                    nextRadicaleRefresh = RadicaleRefreshPolicy.afterRestore(android.os.SystemClock.elapsedRealtime(),
+                        System.currentTimeMillis(), session.savedAt)
                     remoteClient = RadicaleDirectory(session.user, session.password)
                     remoteContacts = rows
                     val stamp = java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.SHORT, java.text.DateFormat.SHORT)
@@ -1183,13 +1239,13 @@ class DialerActivity : ComponentActivity() {
         if (!accepted) { remoteLoading = false; remoteStatus = "Saved session unavailable · retry" }
     }
 
-    private fun refreshRadicale() {
+    private fun refreshRadicale(automatic: Boolean = false) {
         val client = remoteClient ?: return
         if (remoteLoading) return
         val generation = ++remoteGeneration
         remoteLoading = true
-        remoteStatus = "Reading address books…"
-        render()
+        remoteStatus = if (automatic) "Refreshing contacts…" else "Reading address books…"
+        if (!automatic) render()
         val login = rememberedLogin
         val lease = remoteLease
         val accepted = remoteWorker.post {
@@ -1207,7 +1263,9 @@ class DialerActivity : ComponentActivity() {
             runOnUiThread {
                 if (generation != remoteGeneration || isFinishing || isDestroyed) return@runOnUiThread
                 remoteLoading = false
+                nextRadicaleRefresh = RadicaleRefreshPolicy.afterAttempt(android.os.SystemClock.elapsedRealtime(), result.isSuccess)
                 if (result.isSuccess) {
+                    lastRadicaleSuccess = System.currentTimeMillis()
                     remoteContacts = result.getOrThrow()
                     remoteStatus = "Connected · ${remoteContacts.mapNotNull { it.remote }.distinct().size} profiles" +
                         if (saveFailed) " · offline save failed" else if (login != null) " · saved offline" else ""
@@ -1220,13 +1278,15 @@ class DialerActivity : ComponentActivity() {
                 rebuildContactIndex()
                 if (screen == "keypad" && currentFocus is EditText) refreshKeypadSuggestions?.invoke()
                 else if (screen == "recents") refreshRecentIdentities?.invoke()
-                else render()
+                else if (!automatic || (resumedForSync && hasWindowFocus() && screen == "contacts" &&
+                        CallSession.foreground() == null && currentFocus !is EditText)) render()
             }
         }
         if (!accepted) {
             remoteLoading = false
+            nextRadicaleRefresh = RadicaleRefreshPolicy.afterAttempt(android.os.SystemClock.elapsedRealtime(), false)
             remoteStatus = "Directory worker busy · retry"
-            render()
+            if (!automatic) render()
         }
     }
 

@@ -229,3 +229,12 @@ embedded photos, nicknames, addresses, birthdays and website text as well as
 existing fields. No external URL is followed. Existing encrypted snapshots
 can be read with missing new fields defaulting to empty; refresh for metadata.
 No new permission or server. Synthetic browser and vault test data only.
+
+## Standalone 0.2.9-dev
+Explicitly opted-in foreground Radicale refresh requires a remembered session,
+a focused Contacts screen, unlocked device, no call, no focused editor and
+no pending operation. A monotonic schedule uses a 15-minute success interval
+and five-minute failure retry; restore bounds wall-clock age. In-flight
+reads can finish after navigation or pause; no new background reads start.
+Manual refresh remains available. Disconnect clears the toggle and vault.
+No new permission, server, remote writes or background sync service.

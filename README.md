@@ -52,3 +52,6 @@ The optional **Remember sign-in and contacts on this device** checkbox is off by
 
 ### 0.2.8-dev expanded Radicale browser
 Browse loaded contacts by Android source or Radicale address book, search nicknames and organization/title, and see larger profile photos and additional address, birthday and website fields. Multi-number profiles use a single list row and explicit number selection for calls/messages. Identical records in the same address book are collapsed for display only; conflicts and different books remain separate. No server mutation or external website navigation. Previously saved contacts remain readable; refresh to retrieve new metadata. Empty books are not shown in the loaded-contact filter.
+
+### 0.2.9-dev foreground automatic refresh
+After a successful remembered login, opt into Contacts → Radicale contacts → Automatically refresh while viewing Contacts. Reads start only on the visible, unlocked Contacts tab with no active Telecom call, focused editor or pending operation. The interval is 15 minutes after success, five minutes after failure; the saved timestamp is shown. A read already in progress may finish after navigation or pause. No background service, new permission, server mutation or call-triggered read. Disconnect disables the preference and erases the saved session.
