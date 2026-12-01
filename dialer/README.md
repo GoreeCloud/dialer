@@ -238,3 +238,10 @@ and five-minute failure retry; restore bounds wall-clock age. In-flight
 reads can finish after navigation or pause; no new background reads start.
 Manual refresh remains available. Disconnect clears the toggle and vault.
 No new permission, server, remote writes or background sync service.
+
+## Standalone 0.3.0-dev
+Dedicated read-only remote profile navigation, alphabetical contact sections,
+50-row pagination, keypad favorites shortcut and compact controls reuse the
+pinned Lagoon theme. Android contacts retain system details. Rotation returns
+to Contacts rather than serializing remote profiles. No new permissions or
+network paths. Dedicated profile runtime acceptance remains pending.

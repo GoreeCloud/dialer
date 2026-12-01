@@ -23,7 +23,7 @@ internal fun DialerKeypad(assignedSlots: Set<Int>, onSpeedDial: (Int) -> Unit, o
         listOf("7" to "PQRS", "8" to "TUV", "9" to "WXYZ"),
         listOf("*" to "", "0" to "+", "#" to "")
     )
-    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         keys.forEach { row ->
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 row.forEach { (digit, letters) ->
@@ -36,12 +36,12 @@ internal fun DialerKeypad(assignedSlots: Set<Int>, onSpeedDial: (Int) -> Unit, o
                     }
                     Surface(
                         modifier = Modifier.weight(1f),
-                        shape = MaterialTheme.shapes.extraLarge,
+                        shape = MaterialTheme.shapes.large,
                         color = MaterialTheme.colorScheme.surfaceVariant
                     ) {
                         Column(
                             Modifier.fillMaxWidth()
-                                .heightIn(min = 62.dp)
+                                .heightIn(min = 64.dp)
                                 .combinedClickable(
                                     role = Role.Button,
                                     onLongClickLabel = when {
