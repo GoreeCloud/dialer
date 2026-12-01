@@ -102,6 +102,13 @@ jobs:
           assert service is not None
           assert service.get(ns + "permission") == "android.permission.BIND_INCALL_SERVICE"
           assert service.get(ns + "exported") == "true"
+          screening = next((s for s in app.findall("service")
+                            if s.get(ns + "name") == ".LocalCallScreeningService"), None)
+          assert screening is not None
+          assert screening.get(ns + "permission") == "android.permission.BIND_SCREENING_SERVICE"
+          assert screening.get(ns + "exported") == "true"
+          assert any(a.get(ns + "name") == "android.telecom.CallScreeningService"
+                     for a in screening.findall("intent-filter/action"))
           receiver = app.find("receiver")
           assert receiver is not None and receiver.get(ns + "exported") == "false"
           for name in ("backup_rules.xml", "data_extraction_rules.xml"):

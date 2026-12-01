@@ -28,7 +28,7 @@ internal fun DialerPrivacyPanel() {
         ) {
             Text("Privacy and safety", style = MaterialTheme.typography.titleMedium)
             Text(
-                "No Internet permission, contact uploads, recording, AI screening or tracking. " +
+                "No Internet permission, contact uploads, recording, AI screening or tracking. Optional local call silencing stores only numbers you select on this device. " +
                     "The platform controls SIM, emergency routing and call audio. " +
                     "Use a secondary test phone until real call and emergency-routing review is complete.",
                 style = MaterialTheme.typography.bodyMedium,
