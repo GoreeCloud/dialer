@@ -18,10 +18,17 @@ Standalone source snapshot of the existing MIT-licensed GoreeCloud Android Defau
 
 ## Roadmap
 
-- Full canonical Compose migration, accessibility and responsive layouts; official centrally approved launcher artwork (current adaptive icon is provisional).
+- Full canonical Compose migration and accessibility acceptance; official centrally approved launcher artwork (current adaptive icon is provisional).
 - Qualify opt-in local screening on physical devices before considering hard blocking or additional caller-intelligence policies.
 - SIM choice, voicemail access, richer contacts and call history.
 - Optional on-device caller intelligence, subject to device capability, privacy and consent.
 - Physical call lifecycle, lock-screen, Bluetooth, multi-SIM and emergency-routing review before stable release.
 
 No server is necessary for the core app. Optional future integration requires separate privacy/security review. No real emergency calls for testing.
+
+### 0.2.4-dev qualification scope
+- Optional Android phone-state access for enabled SIM account selection and carrier-configured voicemail number loading. Normal Call stays Android-routed; explicit account selection excludes short codes and emergency or unclassified numbers.
+- Android Telecom-requested account chooser handles platform select-account state.
+- Exact allowlist and separately enabled experimental hard blocking; allowlist overrides reject/silence, emergency uncertainty permits the call, Android call-log and notification suppression are not requested.
+- Canonical Compose floating navigation at normal font sizes, existing large-text navigation fallback retained.
+- Carrier voicemail access is **not visual voicemail**. No message download, recording, AI, VoIP, network access or new server is included.

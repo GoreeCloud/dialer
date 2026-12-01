@@ -20,6 +20,8 @@ import android.provider.ContactsContract
 import android.telecom.Call
 import android.telecom.CallAudioState
 import android.telecom.TelecomManager
+import android.telecom.PhoneAccountHandle
+import android.telephony.TelephonyManager
 import android.telecom.VideoProfile
 import android.text.Editable
 import android.text.TextWatcher
@@ -370,7 +372,9 @@ class DialerActivity : ComponentActivity() {
             }
         }
         body.addView(keypad, LinearLayout.LayoutParams(-1, -2))
-        body.addView(action("Speed dial", R.color.surface_tonal, R.color.text_main) { showSpeedDial() })
+        body.addView(twoActions("Speed dial" to { showSpeedDial() },
+            "Voicemail" to { showVoicemail() }))
+        body.addView(action("Call using SIM", R.color.surface_tonal, R.color.text_main) { chooseSimForCall() })
         body.addView(label("Android handles emergency routing through the system Phone app.",
             13f, R.color.text_soft).apply { topMargin(12) })
     }
@@ -380,6 +384,10 @@ class DialerActivity : ComponentActivity() {
         if (call == null) {
             body.addView(label("No call in progress", 20f, R.color.text_main, true))
             body.addView(label("Return to the keypad to place a call.", 15f, R.color.text_soft))
+            return
+        }
+        if (call.state == Call.STATE_SELECT_PHONE_ACCOUNT) {
+            renderTelecomAccountSelection(call, body)
             return
         }
         val ringing = call.state == Call.STATE_RINGING
@@ -607,7 +615,7 @@ class DialerActivity : ComponentActivity() {
             body.addView(summary, LinearLayout.LayoutParams(-1, -2))
         }
         if (allowed(Manifest.permission.READ_CONTACTS)) queryContacts()
-        val options = listOf("All", "Missed", "Incoming", "Outgoing", "Declined")
+        val options = listOf("All", "Missed", "Incoming", "Outgoing", "Declined", "Blocked")
         val filterStrip = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         options.forEach { option ->
             val active = recentFilter == option
@@ -649,6 +657,7 @@ class DialerActivity : ComponentActivity() {
                     "Incoming" -> entry.type == CallLog.Calls.INCOMING_TYPE
                     "Outgoing" -> entry.type == CallLog.Calls.OUTGOING_TYPE
                     "Declined" -> entry.type == CallLog.Calls.REJECTED_TYPE
+                    "Blocked" -> entry.type == CallLog.Calls.BLOCKED_TYPE
                     else -> true
                 }
             }
@@ -673,6 +682,7 @@ class DialerActivity : ComponentActivity() {
                     CallLog.Calls.OUTGOING_TYPE -> "Outgoing"
                     CallLog.Calls.INCOMING_TYPE -> "Incoming"
                     CallLog.Calls.REJECTED_TYPE -> "Declined"
+                    CallLog.Calls.BLOCKED_TYPE -> "Blocked"
                     else -> "Call"
                 }
                 val number = entry.visibleNumber().ifBlank { "Private or unknown" }
@@ -835,6 +845,8 @@ class DialerActivity : ComponentActivity() {
         })
         body.addView(status)
         body.addView(action("Manage speed dial", R.color.surface_tonal, R.color.text_main) { showSpeedDial() })
+        body.addView(action("Carrier voicemail", R.color.surface_tonal, R.color.text_main) { showVoicemail() })
+        permissionCard(body, "Phone state • optional SIM choice and carrier voicemail number", Manifest.permission.READ_PHONE_STATE, 205)
         renderScreeningSettings(body)
         body.addView(label("Optional local permissions", 20f, R.color.text_main, true).apply { topMargin(15) })
         permissionCard(body, "Contacts • offline T9 search and contact dialing", Manifest.permission.READ_CONTACTS, 201)
@@ -978,10 +990,10 @@ class DialerActivity : ComponentActivity() {
         val roles = getSystemService(RoleManager::class.java)
         val available = roles?.isRoleAvailable(RoleManager.ROLE_CALL_SCREENING) == true
         val held = available && roles?.isRoleHeld(RoleManager.ROLE_CALL_SCREENING) == true
-        card.addView(label("Silence selected numbers", 17f, R.color.text_main, true))
+        card.addView(label("Local screening rules", 17f, R.color.text_main, true))
         card.addView(label(
-            "Only exact numbers you add are eligible. Calls remain answerable and visible in Android history. " +
-                "Unknown and emergency-related calls are not intentionally silenced. No online lookup.", 14f, R.color.text_soft))
+            "Only exact numbers you add are eligible. Allowlisted numbers override silence and block rules. " +
+                "Hard blocking is separately opt-in; Android retains call history. Unknown and emergency-flagged calls are allowed. No online lookup.", 14f, R.color.text_soft))
         card.addView(label(when {
             !available -> "Screening role unavailable"
             !held -> "Inactive · choose Android screening app"
@@ -998,7 +1010,7 @@ class DialerActivity : ComponentActivity() {
         if (held) {
             card.addView(action(if (screening.enabled()) "Disable screening" else "Enable screening",
                 R.color.surface_tonal, R.color.text_main) {
-                if (screening.enabled()) { screening.setEnabled(false); render() }
+                if (screening.enabled()) { screening.setRejectEnabled(false); screening.setEnabled(false); render() }
                 else AlertDialog.Builder(this)
                     .setTitle("Enable local call silencing?")
                     .setMessage("Selected callers may not audibly ring. Calls remain answerable. Test on a secondary phone first.")
@@ -1028,14 +1040,140 @@ class DialerActivity : ComponentActivity() {
                     .setNegativeButton("Cancel", null).show()
             })
         }
-        if (screening.numbers().isNotEmpty()) {
-            card.addView(action("Clear silence list", R.color.surface_tonal, R.color.text_main) {
+        card.addView(label("Always allow · ${screening.allowed().size}", 17f, R.color.text_main, true))
+        addScreeningRuleControls(card, "allowlist", screening.allowed(), screening::addAllowed, screening::removeAllowed)
+        card.addView(label("Hard blocking · ${screening.rejected().size}", 17f, R.color.text_main, true))
+        card.addView(label("Experimental. Explicitly listed callers may be rejected without ringing. An allowlist match overrides blocking.", 14f, R.color.text_soft))
+        if (held && screening.enabled()) {
+            card.addView(action(if (screening.rejectEnabled()) "Disable hard blocking" else "Enable hard blocking",
+                R.color.surface_tonal, R.color.text_main) {
+                if (screening.rejectEnabled()) { screening.setRejectEnabled(false); render() }
+                else AlertDialog.Builder(this).setTitle("Enable hard blocking?")
+                    .setMessage("Listed callers may be rejected. Keep this off on a primary phone until carrier and emergency-callback testing is complete. Allowlisted callers override rejection.")
+                    .setPositiveButton("Enable hard blocking") { _, _ -> screening.setRejectEnabled(true); render() }
+                    .setNegativeButton("Cancel", null).show()
+            })
+        }
+        addScreeningRuleControls(card, "blocklist", screening.rejected(), screening::addRejected, screening::removeRejected)
+        if (screening.numbers().isNotEmpty() || screening.allowed().isNotEmpty() || screening.rejected().isNotEmpty()) {
+            card.addView(action("Clear all screening lists", R.color.surface_tonal, R.color.text_main) {
                 AlertDialog.Builder(this).setTitle("Clear all screening rules?")
                     .setPositiveButton("Clear") { _, _ -> screening.clear(); render() }
                     .setNegativeButton("Cancel", null).show()
             })
         }
         body.addView(card)
+    }
+
+    private fun addScreeningRuleControls(card: LinearLayout, title: String, numbers: Set<String>,
+        add: (String) -> Boolean, remove: (String) -> Unit) {
+        card.addView(action("Add number to $title", R.color.surface_tonal, R.color.text_main) {
+            val edit = EditText(this).apply {
+                inputType = android.text.InputType.TYPE_CLASS_PHONE
+                setSingleLine(true)
+                hint = "Full phone number"
+                contentDescription = "$title number"
+            }
+            AlertDialog.Builder(this).setTitle("Add to $title")
+                .setMessage("Use the full carrier number. Rules apply only to exact matches.")
+                .setView(edit)
+                .setPositiveButton("Add") { _, _ ->
+                    if (!add(edit.text.toString())) showError("Enter 7–15 digits, optionally with a leading +. Limit 100 per list.")
+                    else render()
+                }.setNegativeButton("Cancel", null).show()
+        })
+        numbers.sorted().forEach { number ->
+            card.addView(action("Remove $number from $title", R.color.surface_tonal, R.color.text_main) {
+                AlertDialog.Builder(this).setTitle("Remove from $title?").setMessage(number)
+                    .setPositiveButton("Remove") { _, _ -> remove(number); render() }
+                    .setNegativeButton("Cancel", null).show()
+            })
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun offeredAccounts(call: Call): List<PhoneAccountHandle> = runCatching {
+        call.details.extras?.getParcelableArrayList<PhoneAccountHandle>(Call.AVAILABLE_PHONE_ACCOUNTS)
+            ?.distinct().orEmpty()
+    }.getOrDefault(emptyList())
+
+    private fun renderTelecomAccountSelection(call: Call, body: LinearLayout) {
+        body.addView(label("Choose a calling account", 20f, R.color.text_main, true))
+        body.addView(label("Android requested account selection for this call. The choice is not saved as your default.", 14f, R.color.text_soft))
+        val accounts = offeredAccounts(call)
+        val labels = simChoices().associate { it.handle to it.label }
+        if (accounts.isEmpty()) body.addView(label("Android has not supplied available accounts. Cancel and retry.", 14f, R.color.text_soft))
+        accounts.forEachIndexed { index, account ->
+            body.addView(action(labels[account] ?: "Android account ${index + 1}", R.color.surface_tonal, R.color.text_main) {
+                if (CallSession.foreground() === call && call.state == Call.STATE_SELECT_PHONE_ACCOUNT &&
+                    account in offeredAccounts(call)) {
+                    runCatching { call.phoneAccountSelected(account, false) }
+                        .onFailure { showError("Android could not select this account.") }
+                } else showError("The call or selected account is no longer available.")
+            })
+        }
+        body.addView(action("Cancel call", R.color.negative, R.color.on_negative) {
+            if (CallSession.foreground() === call && call.state == Call.STATE_SELECT_PHONE_ACCOUNT) call.disconnect()
+        })
+    }
+
+    private fun emergencyStatus(number: String): Boolean? {
+        if (Build.VERSION.SDK_INT < 29) return null
+        return runCatching { getSystemService(TelephonyManager::class.java)?.isEmergencyNumber(number) }.getOrNull()
+    }
+
+    private fun simChoices(): List<SimChoice> {
+        if (!allowed(Manifest.permission.READ_PHONE_STATE)) return emptyList()
+        val telecom = getSystemService(TelecomManager::class.java) ?: return emptyList()
+        return SimAccounts.available(telecom)
+    }
+
+    private fun requireSimAccess(): Boolean {
+        if (allowed(Manifest.permission.READ_PHONE_STATE)) return true
+        AlertDialog.Builder(this).setTitle("Optional phone state access")
+            .setMessage("Android requires this permission to list enabled cellular accounts and read their configured voicemail numbers. Normal calling does not require this optional feature.")
+            .setPositiveButton("Continue") { _, _ -> requestPermissions(arrayOf(Manifest.permission.READ_PHONE_STATE), 205) }
+            .setNegativeButton("Cancel", null).show()
+        return false
+    }
+
+    private fun chooseSimForCall() {
+        val number = PhoneMatcher.cleanNumber(enteredNumber)
+        if (number == null || !SimSelectionPolicy.mayChoose(number, emergencyStatus(number))) {
+            showError("SIM selection is available only for confirmed non-emergency full telephone numbers on Android 10+. Use the regular Call button for Android-managed routing.")
+            return
+        }
+        if (!requireSimAccess()) return
+        val choices = simChoices()
+        if (choices.isEmpty()) { showError("No enabled cellular accounts available. Use regular Call for Android routing."); return }
+        AlertDialog.Builder(this).setTitle("Call $number using")
+            .setItems(choices.map { it.label }.toTypedArray()) { _, index ->
+                if (PhoneMatcher.cleanNumber(enteredNumber) != number || !SimSelectionPolicy.mayChoose(number, emergencyStatus(number))) {
+                    showError("Call target changed or is not eligible. No call placed.")
+                } else if (simChoices().none { it.handle == choices[index].handle }) {
+                    showError("The selected cellular account is no longer available. No call placed.")
+                } else placeCall(choices[index].handle)
+            }.setNegativeButton("Cancel", null).show()
+    }
+
+    private fun showVoicemail() {
+        if (!requireSimAccess()) return
+        val choices = simChoices()
+        if (choices.isEmpty()) { showError("No enabled cellular accounts available for voicemail."); return }
+        val telecom = getSystemService(TelecomManager::class.java) ?: return
+        AlertDialog.Builder(this).setTitle("Carrier voicemail")
+            .setItems(choices.map { it.label }.toTypedArray()) { _, index ->
+                val choice = choices[index]
+                val number = if (simChoices().any { it.handle == choice.handle }) SimAccounts.voicemail(telecom, choice.handle) else null
+                if (number == null) showError("Android did not provide a usable voicemail number for this account.")
+                else AlertDialog.Builder(this).setTitle("Load carrier voicemail?")
+                    .setMessage("$number · ${choice.label}\nThis replaces the keypad draft, but does not call. Use Call using SIM if eligible, or regular Call for Android-managed routing.")
+                    .setPositiveButton("Load number") { _, _ ->
+                        enteredNumber = number
+                        screen = "keypad"
+                        render()
+                    }.setNegativeButton("Cancel", null).show()
+            }.setNegativeButton("Cancel", null).show()
     }
 
     /** Primary action stays reachable even when the keypad body must scroll. */
@@ -1052,6 +1190,20 @@ class DialerActivity : ComponentActivity() {
     }
 
     private fun addDock() {
+        // Retain large-font native fallback until shared navigation large-text acceptance.
+        if (resources.configuration.fontScale < 1.3f) {
+            val dock = ComposeView(this).apply {
+                setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnDetachedFromWindow)
+                setContent {
+                    GoreeCloudExpressiveTheme(accent = GoreeAccent.Lagoon,
+                        dynamicWallpaperColors = false, reduceMotion = !ValueAnimator.areAnimatorsEnabled()) {
+                        DialerNavigation(screen) { destination -> screen = destination; render() }
+                    }
+                }
+            }
+            root.addView(dock, LinearLayout.LayoutParams(-1, -2))
+            return
+        }
         val textScale = resources.configuration.fontScale.coerceIn(1f, 3f)
         val dockHeight = dp(maxOf(56, (56f * textScale).toInt()))
         val dock = LinearLayout(this).apply {
@@ -1231,7 +1383,7 @@ class DialerActivity : ComponentActivity() {
         return emptyList()
     }
 
-    private fun placeCall() {
+    private fun placeCall(account: PhoneAccountHandle? = null) {
         val number = PhoneMatcher.cleanNumber(enteredNumber)
         if (number == null || number == "+") {
             AlertDialog.Builder(this).setMessage("Enter a valid telephone number.").setPositiveButton("OK", null).show()
@@ -1259,7 +1411,16 @@ class DialerActivity : ComponentActivity() {
         try {
             // Official Android Telecom path includes platform emergency routing to the
             // preloaded system dialer when appropriate, without app-side guessing.
-            telecom.placeCall(uri, Bundle.EMPTY)
+            val extras = Bundle()
+            if (account != null) {
+                if (!SimSelectionPolicy.mayChoose(number, emergencyStatus(number)) ||
+                    simChoices().none { it.handle == account }) {
+                    showError("Selected cellular account or call target is no longer eligible. No call placed.")
+                    return
+                }
+                extras.putParcelable(TelecomManager.EXTRA_PHONE_ACCOUNT_HANDLE, account)
+            }
+            telecom.placeCall(uri, extras)
             enteredNumber = "" // Avoid accidental re-dial after returning to keypad.
             screen = "call"
             render()

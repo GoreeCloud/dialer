@@ -47,15 +47,18 @@ ensure_rendered_keypad() {
   # a splash instead of the actual Activity on slower Android 35 runners.
   local attempt xml
   for attempt in {1..12}; do
-    adb_target shell uiautomator dump /sdcard/window.xml >/dev/null 2>&1 || true
-    xml="$(adb_target shell cat /sdcard/window.xml 2>/dev/null || true)"
+    xml=""
+    if adb_target shell uiautomator dump /sdcard/window.xml >/dev/null 2>&1; then
+      xml="$(adb_target shell cat /sdcard/window.xml 2>/dev/null || true)"
+    fi
     if [[ "$xml" == *"Call a number"* && "$xml" == *"Place phone call"* ]]; then
       sleep 1
       return 0
     fi
-    # Android 35 Google APIs occasionally displays an unrelated Pixel Launcher
-    # ANR dialog *over a healthy Dialer*. Only dismiss that exact system-owned
-    # message on this disposable CI emulator, never any arbitrary UI prompt.
+    # API 35/36 evidence has shown Pixel Launcher or System UI ANRs over
+    # a rendered Dialer. Close only the known launcher ANR, or choose Wait
+    # only for the exact Android-owned System UI ANR on this CI emulator.
+    # A successful fresh accessibility tree is still required.
     local tap_coords cx cy
     tap_coords="$(printf '%s' "$xml" | python3 "$repo_root/dialer/ci/dismiss-launcher-anr.py" || true)"
     if [[ "$tap_coords" =~ ^[0-9]+[[:space:]][0-9]+$ ]]; then
@@ -65,8 +68,7 @@ ensure_rendered_keypad() {
       continue
     fi
     if (( attempt % 4 == 0 )); then
-      # Dismiss unrelated Google APIs image popups on this disposable emulator.
-      adb_target shell input keyevent KEYCODE_BACK >/dev/null 2>&1 || true
+      # Retry the Dialer task only. Unknown dialogs remain a failed gate.
       launch
     fi
     sleep 2

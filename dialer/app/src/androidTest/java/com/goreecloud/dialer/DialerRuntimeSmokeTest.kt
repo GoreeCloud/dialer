@@ -21,6 +21,7 @@ import org.junit.Test
 import org.junit.Rule
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.semantics.SemanticsActions
@@ -55,19 +56,19 @@ class DialerRuntimeSmokeTest {
                 assertTrue(textExists(root, "Call a number"))
                 assertTrue(button(root, "Call").isShown)
                 assertTrue(textExists(root, "Private by default"))
-                button(root, "Contacts").performClick()
-                assertTrue(textExists(root, "Contacts stay on your device"))
-                button(root, "Recents").performClick()
-                assertTrue(textExists(root, "Call history is only read"))
-                button(root, "Settings").performClick()
-                assertTrue(textExists(root, "Phone app"))
-                // The first Compose migration stays on the read-only
-                // privacy panel; all sensitive Phone-role controls remain Views.
-                assertTrue(descendants(root).filterIsInstance<ComposeView>().any())
-                button(root, "Manage Android app permissions")
-                button(root, "Keypad").performClick()
-                assertTrue(textExists(root, "Call a number"))
             }
+            composeRule.onNodeWithText("Contacts").performClick()
+            scenario.onActivity { assertTrue(textExists(it.window.decorView, "Contacts stay on your device")) }
+            composeRule.onNodeWithText("Recents").performClick()
+            scenario.onActivity { assertTrue(textExists(it.window.decorView, "Call history is only read")) }
+            composeRule.onNodeWithText("Settings").performClick()
+            scenario.onActivity {
+                assertTrue(textExists(it.window.decorView, "Phone app"))
+                button(it.window.decorView, "Manage Android app permissions")
+                button(it.window.decorView, "Carrier voicemail")
+            }
+            composeRule.onNodeWithText("Keypad").performClick()
+            scenario.onActivity { assertTrue(textExists(it.window.decorView, "Call a number")) }
         } finally {
             scenario.close()
         }
@@ -163,18 +164,34 @@ class DialerRuntimeSmokeTest {
         } finally { store.clear() }
     }
 
+    @Test fun hardBlockIsSeparatelyOptInAndLocalRulesAreReversible() {
+        val store = LocalScreeningStore(InstrumentationRegistry.getInstrumentation().targetContext)
+        store.clear()
+        try {
+            assertFalse(store.enabled())
+            assertFalse(store.rejectEnabled())
+            assertTrue(store.addRejected("+12025550132"))
+            assertTrue(store.addAllowed("+12025550132"))
+            assertFalse(store.addRejected("911"))
+            assertEquals(setOf("+12025550132"), store.rejected())
+            assertEquals(setOf("+12025550132"), store.allowed())
+            store.setRejectEnabled(true)
+            assertTrue(store.rejectEnabled())
+            store.removeRejected("+12025550132")
+            assertTrue(store.rejected().isEmpty())
+        } finally { store.clear() }
+        assertFalse(store.rejectEnabled())
+        assertTrue(store.allowed().isEmpty())
+    }
+
     @Test fun captureOfflineEmptyStateScreensForReview() {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val scenario = ActivityScenario.launch(DialerActivity::class.java)
         try {
             val pages = listOf("keypad", "recents", "contacts", "settings")
             for (page in pages) {
-                scenario.onActivity { activity ->
-                    if (page != "keypad") {
-                        val root = activity.window.decorView
-                        val target = page.replaceFirstChar { it.uppercase() }
-                        button(root, target).performClick()
-                    }
+                if (page != "keypad") {
+                    composeRule.onNodeWithText(page.replaceFirstChar { it.uppercase() }).performClick()
                 }
                 instrumentation.waitForIdleSync()
                 // A blank image on some accelerated emulators is not a
@@ -210,13 +227,13 @@ class DialerRuntimeSmokeTest {
                 val restored = descendants(activity.window.decorView)
                     .filterIsInstance<EditText>().first()
                 assertEquals("+1 (202) 555-0132", restored.text.toString())
-                button(activity.window.decorView, "Contacts").performClick()
-                assertTrue(textExists(activity.window.decorView, "Contacts"))
             }
+            composeRule.onNodeWithText("Contacts").performClick()
+            scenario.onActivity { assertTrue(textExists(it.window.decorView, "Contacts")) }
             scenario.recreate()
+            scenario.onActivity { assertTrue(textExists(it.window.decorView, "Contacts stay on your device")) }
+            composeRule.onNodeWithText("Keypad").performClick()
             scenario.onActivity { activity ->
-                assertTrue(textExists(activity.window.decorView, "Contacts stay on your device"))
-                button(activity.window.decorView, "Keypad").performClick()
                 val restored = descendants(activity.window.decorView)
                     .filterIsInstance<EditText>().first()
                 assertEquals("+1 (202) 555-0132", restored.text.toString())
