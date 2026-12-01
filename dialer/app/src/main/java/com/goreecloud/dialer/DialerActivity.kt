@@ -383,7 +383,7 @@ class DialerActivity : ComponentActivity() {
         }
         if (screen == "keypad") {
             body.addView(label("Emergency routing is managed by Android.", 11f, R.color.text_soft).apply { gravity = Gravity.CENTER })
-            body.gravity = Gravity.CENTER_VERTICAL
+            body.gravity = Gravity.TOP
         }
         spaceChildren(body, if (screen == "keypad") 8 else 10)
         // Keep calling controls outside the weighted scroll body so large text
@@ -886,9 +886,10 @@ class DialerActivity : ComponentActivity() {
             gravity = Gravity.CENTER_VERTICAL
         }
         contactTools.addView(compactAction("+  Create contact", true) { createContact(null) }, controlParams(contactTools, true))
-        contactTools.addView(compactAction("Sources", false) { showRadicaleOptions() }, controlParams(contactTools, false))
+        contactTools.addView(compactAction("Open Contacts", false) { openGoreeCloudContacts() }.apply {
+            contentDescription = "Open GoreeCloud Contacts"
+        }, controlParams(contactTools, false))
         body.addView(contactTools)
-        body.addView(compactAction("Open GoreeCloud Contacts", false) { openGoreeCloudContacts() })
         body.addView(settingsRow("Radicale contacts", remoteStatus) { showRadicaleOptions() }.apply { topMargin(6) })
         if (!allowed(Manifest.permission.READ_CONTACTS)) {
             permissionCard(body,
@@ -951,9 +952,14 @@ class DialerActivity : ComponentActivity() {
             setText(contactFilter)
             setSelection(text.length)
         }
-        body.addView(search)
         val alphabet = compactAction("A–Z · All", false) {}
-        body.addView(alphabet)
+        val searchRow = LinearLayout(this).apply {
+            orientation = if (resources.configuration.fontScale >= 1.3f) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        searchRow.addView(search, controlParams(searchRow, true))
+        searchRow.addView(alphabet, controlParams(searchRow, false))
+        body.addView(searchRow)
         val results = column(8).apply { setPadding(0, 0, 0, 0) }
         body.addView(results)
         fun fillResults() {
@@ -1123,7 +1129,10 @@ class DialerActivity : ComponentActivity() {
         callingTools.addView(separator())
         callingTools.addView(settingsRow("Carrier voicemail", "Open carrier voicemail") { showVoicemail() })
         body.addView(callingTools)
-        permissionCard(body, "Phone state • optional SIM choice and carrier voicemail number", Manifest.permission.READ_PHONE_STATE, 205)
+        permissionCard(body, "Phone state • optional SIM and carrier voicemail access", Manifest.permission.READ_PHONE_STATE, 205)
+        if (SimSelectionPolicy.requiresPhoneNumbersPermission(Build.VERSION.SDK_INT)) {
+            permissionCard(body, "Phone numbers • Android requires this for SIM account details; Dialer does not read your own number", Manifest.permission.READ_PHONE_NUMBERS, 206)
+        }
     }
 
     private fun renderPermissionSettings(body: LinearLayout) {
@@ -1772,30 +1781,48 @@ class DialerActivity : ComponentActivity() {
         return runCatching { getSystemService(TelephonyManager::class.java)?.isEmergencyNumber(number) }.getOrNull()
     }
 
+    private fun missingSimPermissions(): List<String> = buildList {
+        if (!allowed(Manifest.permission.READ_PHONE_STATE)) add(Manifest.permission.READ_PHONE_STATE)
+        if (SimSelectionPolicy.requiresPhoneNumbersPermission(Build.VERSION.SDK_INT) &&
+            !allowed(Manifest.permission.READ_PHONE_NUMBERS)) add(Manifest.permission.READ_PHONE_NUMBERS)
+    }
+
     private fun simChoices(): List<SimChoice> {
-        if (!allowed(Manifest.permission.READ_PHONE_STATE)) return emptyList()
+        if (missingSimPermissions().isNotEmpty()) return emptyList()
         val telecom = getSystemService(TelecomManager::class.java) ?: return emptyList()
-        return SimAccounts.available(telecom)
+        return (SimAccounts.lookup(telecom) as? SimLookup.Available)?.choices.orEmpty()
     }
 
     private fun requireSimAccess(): Boolean {
-        if (allowed(Manifest.permission.READ_PHONE_STATE)) return true
-        AlertDialog.Builder(this).setTitle("Optional phone state access")
-            .setMessage("Android requires this permission to list enabled cellular accounts and read their configured voicemail numbers. Normal calling does not require this optional feature.")
-            .setPositiveButton("Continue") { _, _ -> requestPermissions(arrayOf(Manifest.permission.READ_PHONE_STATE), 205) }
+        val missing = missingSimPermissions()
+        if (missing.isEmpty()) return true
+        AlertDialog.Builder(this).setTitle("Optional SIM account access")
+            .setMessage("Android requires phone state access and, on Android 12+, phone-number permission to inspect SIM account details. Dialer does not read your own telephone number. Normal Call does not require these optional features.")
+            .setPositiveButton("Continue") { _, _ -> requestPermissions(missing.toTypedArray(), 205) }
             .setNegativeButton("Cancel", null).show()
         return false
     }
 
+    private fun simChoicesForUser(): List<SimChoice>? {
+        val telecom = getSystemService(TelecomManager::class.java)
+        if (telecom == null) { showError("Android Telecom is unavailable on this device."); return null }
+        return when (val result = SimAccounts.lookup(telecom)) {
+            is SimLookup.Available -> result.choices
+            SimLookup.Denied -> { showError("Android denied SIM account access. Check optional permissions in Calling settings. Regular Call uses Android routing."); null }
+            SimLookup.Unavailable -> { showError("Android could not read SIM accounts. Try again or use your current Phone app."); null }
+        }
+    }
+
     private fun chooseSimForCall() {
         val number = PhoneMatcher.cleanNumber(enteredNumber)
-        if (number == null || !SimSelectionPolicy.mayChoose(number, emergencyStatus(number))) {
+        if (number == null) { showError("Enter a telephone number before choosing a SIM."); return }
+        if (!SimSelectionPolicy.mayChoose(number, emergencyStatus(number))) {
             showError("SIM selection is available only for confirmed non-emergency full telephone numbers on Android 10+. Use the regular Call button for Android-managed routing.")
             return
         }
         if (!requireSimAccess()) return
-        val choices = simChoices()
-        if (choices.isEmpty()) { showError("No enabled cellular accounts available. Use regular Call for Android routing."); return }
+        val choices = simChoicesForUser() ?: return
+        if (choices.isEmpty()) { showError("Android returned no enabled cellular accounts. Check SIM settings or use regular Call for Android routing."); return }
         AlertDialog.Builder(this).setTitle("Call $number using")
             .setItems(choices.map { it.label }.toTypedArray()) { _, index ->
                 if (PhoneMatcher.cleanNumber(enteredNumber) != number || !SimSelectionPolicy.mayChoose(number, emergencyStatus(number))) {
@@ -1808,8 +1835,8 @@ class DialerActivity : ComponentActivity() {
 
     private fun showVoicemail() {
         if (!requireSimAccess()) return
-        val choices = simChoices()
-        if (choices.isEmpty()) { showError("No enabled cellular accounts available for voicemail."); return }
+        val choices = simChoicesForUser() ?: return
+        if (choices.isEmpty()) { showError("Android returned no enabled cellular accounts for voicemail. Use your current Phone app to check carrier voicemail."); return }
         val telecom = getSystemService(TelecomManager::class.java) ?: return
         AlertDialog.Builder(this).setTitle("Carrier voicemail")
             .setItems(choices.map { it.label }.toTypedArray()) { _, index ->
@@ -2103,12 +2130,16 @@ class DialerActivity : ComponentActivity() {
 
     private fun addRoleGuidance(body: LinearLayout) {
         body.addView(label(if (phoneRoleDeclined)
-            "Phone role was not granted. Android may restrict apps installed from APK files."
-            else "Android controls this role. APK installs may require additional approval.",
+            "Android did not grant the Phone role. If you saw a restricted-access warning, review the Android app info and the system's instructions. Keep your current Phone app until calling is qualified."
+            else "Android controls this role. APK installs may require additional user approval.",
             12f, R.color.text_soft))
         body.addView(compactAction("Open Android app info", false) {
             try { startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null))) }
             catch (_: Exception) { showError("Android app info could not be opened.") }
+        })
+        body.addView(compactAction("Open default apps settings", false) {
+            try { startActivity(Intent(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS)) }
+            catch (_: Exception) { showError("Android default apps settings could not be opened.") }
         })
     }
 

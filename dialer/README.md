@@ -279,3 +279,7 @@ Visual and carrier acceptance remain pending.
 ### 0.3.4-dev — Telecom lifecycle hardening
 
 Call registrations are owned by the current Android InCallService instance. Late service events and previously registered callbacks cannot remove or change a replacement session; stale audio-endpoint completions and notification refreshes are ignored. No new permissions or changes to Android emergency routing. Synthetic token regression and hosted checks are required; physical carrier and service-recreation acceptance remain open.
+
+### 0.3.5-dev — physical-device feedback
+
+Android 12+ requires optional READ_PHONE_NUMBERS for getPhoneAccount account details; requested only through explicit SIM/voicemail or Calling permission controls. No own-number field is accessed or stored; no automatic permission grant. Distinguishes denied account access from no enabled SIMs. Empty keypad SIM action explains the required number. Default app guidance links to Android settings without bypass. Top-aligned keypad keeps fixed Call controls, and Contacts combines search/alphabet controls with a compact top action row. No change to emergency classification or Android routing. Physical qualification remains pending.
