@@ -511,10 +511,15 @@ class DialerActivity : ComponentActivity() {
         val ringing = call.state == Call.STATE_RINGING
         // Respect the carrier/Telecom presentation flags, including withheld callers.
         val presentation = call.details.handlePresentation
-        val canPresent = presentation == TelecomManager.PRESENTATION_ALLOWED
+        // Fail closed when keyguard state is unavailable. Do not resolve or
+        // display any caller identity over the lock screen.
+        val unlocked = getSystemService(android.app.KeyguardManager::class.java)?.isKeyguardLocked == false
+        val canPresent = CallPresentation.revealIdentity(unlocked, presentation == TelecomManager.PRESENTATION_ALLOWED)
         val number = if (canPresent) call.details.handle?.schemeSpecificPart.orEmpty() else ""
         if (canPresent && number.isNotBlank() && allowed(Manifest.permission.READ_CONTACTS)) queryContacts()
-        val name = if (!canPresent) {
+        val name = if (!unlocked) {
+            if (ringing) "Incoming caller" else "Phone call"
+        } else if (!canPresent) {
             when (presentation) {
                 TelecomManager.PRESENTATION_RESTRICTED -> "Private caller"
                 TelecomManager.PRESENTATION_PAYPHONE -> "Payphone"
@@ -539,8 +544,7 @@ class DialerActivity : ComponentActivity() {
             gravity = Gravity.CENTER_HORIZONTAL
         }
         pane.addView(label(state, 15f, R.color.brand, true).apply { gravity = Gravity.CENTER })
-        val unlocked = getSystemService(android.app.KeyguardManager::class.java)?.isKeyguardLocked == false
-        val photo = if (canPresent && unlocked) callerPhoto(number) else null
+        val photo = if (canPresent) callerPhoto(number) else null
         val avatar = photo?.let(::photoView) ?: label(
             if (canPresent && unlocked && name != number) initials(name) else "☎",
             34f, R.color.brand, true).apply {
@@ -589,9 +593,17 @@ class DialerActivity : ComponentActivity() {
         val controlGrid = column(10)
         controlGrid.addView(twoActions(
             (if (muted) "Unmute" else "Mute") to {
-                service?.setMuted(!muted); CallSession.changed()
+                if (service == null || !currentAudioCall(service, call)) {
+                    showError("The call changed. Reopen its audio controls.")
+                } else {
+                    try {
+                        val current = if (Build.VERSION.SDK_INT >= 34) service.mutedOnModernAndroid else service.callAudioState?.isMuted
+                        if (current == null) showError("Android has not provided microphone state yet.")
+                        else { service.setMuted(!current); CallSession.changed() }
+                    } catch (_: RuntimeException) { showError("Android could not change microphone state.") }
+                }
             },
-            "Audio output" to { showAudioRoutes(service) }
+            "Audio output" to { showAudioRoutes(service, call) }
         ))
         if ((call.details.callCapabilities and Call.Details.CAPABILITY_HOLD) != 0 || call.state == Call.STATE_HOLDING) {
             controlGrid.addView(twoActions(
@@ -639,13 +651,17 @@ class DialerActivity : ComponentActivity() {
         }.apply { topMargin(22) })
     }
 
-    private fun showAudioRoutes(service: PhoneInCallService?) {
-        if (service == null) {
+    private fun currentAudioCall(service: PhoneInCallService, call: Call): Boolean =
+        CallSession.service === service && CallSession.foreground() === call &&
+            call.state in setOf(Call.STATE_ACTIVE, Call.STATE_HOLDING, Call.STATE_DIALING, Call.STATE_CONNECTING)
+
+    private fun showAudioRoutes(service: PhoneInCallService?, call: Call) {
+        if (service == null || !currentAudioCall(service, call)) {
             showError("Audio controls are unavailable for this call.")
             return
         }
         if (Build.VERSION.SDK_INT >= 34) {
-            showModernAudioRoutes(service)
+            showModernAudioRoutes(service, call)
             return
         }
         val audio = service.callAudioState ?: run {
@@ -668,14 +684,22 @@ class DialerActivity : ComponentActivity() {
         AlertDialog.Builder(this)
             .setTitle("Call audio output")
             .setItems(choices) { _, position ->
-                service.setAudioRoute(routes[position].first)
-                CallSession.changed()
+                val route = routes[position].first
+                if (!currentAudioCall(service, call)) {
+                    showError("The call changed. Reopen its audio controls.")
+                } else {
+                    try {
+                        val mask = service.callAudioState?.supportedRouteMask ?: 0
+                        if ((mask and route) == 0) showError("This audio output is no longer available.")
+                        else { service.setAudioRoute(route); CallSession.changed() }
+                    } catch (_: RuntimeException) { showError("Android could not switch audio output.") }
+                }
             }.setNegativeButton("Cancel", null)
             .show()
     }
 
     @android.annotation.TargetApi(34)
-    private fun showModernAudioRoutes(service: PhoneInCallService) {
+    private fun showModernAudioRoutes(service: PhoneInCallService, call: Call) {
         val endpoints = service.availableEndpoints
         if (endpoints.isEmpty()) {
             showError("Android has not provided selectable audio devices yet.")
@@ -689,8 +713,14 @@ class DialerActivity : ComponentActivity() {
         AlertDialog.Builder(this)
             .setTitle("Call audio output")
             .setItems(choices) { _, index ->
-                service.selectEndpoint(endpoints[index]) {
-                    if (!isFinishing) showError("Android could not switch audio output.")
+                if (!currentAudioCall(service, call)) {
+                    showError("The call changed. Reopen its audio controls.")
+                } else {
+                    try {
+                        service.selectEndpoint(endpoints[index]) {
+                            if (!isFinishing && !isDestroyed && currentAudioCall(service, call)) showError("Android could not switch audio output.")
+                        }
+                    } catch (_: RuntimeException) { showError("Android could not switch audio output.") }
                 }
             }
             .setNegativeButton("Cancel", null).show()

@@ -287,3 +287,7 @@ Android 12+ requires optional READ_PHONE_NUMBERS for getPhoneAccount account det
 ### 0.3.6-dev — safe Phone app handoff
 
 When the Phone role is unavailable or not held, a user-confirmed ACTION_DIAL handoff can open only the current distinct Android default Phone app with the reviewed number. The user confirms the call there; SIM selection is not transferred. Service/MMI codes are not forwarded. No automatic calls, role changes, permission grants or fallback retries. Direct calls while default still use TelecomManager.placeCall, including Android-managed emergency routing. Ignore call-screen intents without a live Telecom call; only explicit IME Go submits the keypad. Permission failures return to the visible draft. Fresh CI and physical acceptance remain required.
+
+### 0.3.7-dev — private call presentation and audio control guards
+
+Incoming calls presented above the lock screen display a generic caller label, not a name, number, photo or initials; identity lookup requires an unlocked device and allowed Telecom presentation. Audio controls revalidate the current service and foreground call, current mute state and available route before acting. No automatic route change, new permission, or change to emergency routing. Physical lock-screen, Bluetooth and carrier acceptance remain pending.
