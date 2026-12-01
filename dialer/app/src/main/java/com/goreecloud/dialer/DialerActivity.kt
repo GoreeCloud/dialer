@@ -219,7 +219,7 @@ class DialerActivity : ComponentActivity() {
     }
 
     private fun readIntent(intent: Intent?) {
-        if (intent?.getBooleanExtra(EXTRA_CALL_SCREEN, false) == true) {
+        if (intent?.getBooleanExtra(EXTRA_CALL_SCREEN, false) == true && CallSession.foreground() != null) {
             screen = "call"
             openDtmfOnNextRender = intent.getBooleanExtra(EXTRA_DTMF, false)
         } else {
@@ -413,7 +413,12 @@ class DialerActivity : ComponentActivity() {
             contentDescription = "Phone number"
             setText(enteredNumber)
             setSelection(text.length)
-            setOnEditorActionListener { _, _, _ -> placeCall(); true }
+            setOnEditorActionListener { _, actionId, event ->
+                // Focus navigation and incidental hardware key events must not place calls.
+                if (actionId == EditorInfo.IME_ACTION_GO && event == null) {
+                    placeCall(); true
+                } else false
+            }
         }
         val numberRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         numberRow.addView(numberEdit, LinearLayout.LayoutParams(0, inputHeight, 1f))
@@ -2075,20 +2080,18 @@ class DialerActivity : ComponentActivity() {
         }
         val uri = Uri.fromParts("tel", number, null)
         val telecom: TelecomManager? = getSystemService(TelecomManager::class.java)
-        if (telecom == null || !supportsPhoneRole()) {
-            showError("Android does not support Phone calling on this device.")
+        if (telecom == null) {
+            showError("Android Telecom is unavailable on this device.")
             return
         }
-        if (!isDefaultPhone()) {
-            AlertDialog.Builder(this)
-                .setTitle("Default Phone app required")
-                .setMessage("Choose GoreeCloud Dialer as your default Phone app before calling. No call has been placed.")
-                .setPositiveButton("Choose Phone app") { _, _ -> requestPhoneRole() }
-                .setNegativeButton("Cancel", null)
-                .show()
+        if (!isDefaultPhone() || !supportsPhoneRole()) {
+            offerCurrentPhoneApp(telecom, number, account != null)
             return
         }
         if (!allowed(Manifest.permission.CALL_PHONE)) {
+            // Keep the target visible for an explicit retry after permission approval.
+            screen = "keypad"
+            render()
             requestPermissions(arrayOf(Manifest.permission.CALL_PHONE), 204)
             return
         }
@@ -2109,10 +2112,42 @@ class DialerActivity : ComponentActivity() {
             screen = "call"
             render()
         } catch (_: SecurityException) {
-            showError("Calling permission was denied by Android.")
+            screen = "keypad"; render()
+            showError("Calling permission was denied by Android. No automatic retry will occur.")
         } catch (_: IllegalArgumentException) {
+            screen = "keypad"; render()
             showError("Android could not dial this number.")
         }
+    }
+
+    private fun offerCurrentPhoneApp(telecom: TelecomManager, number: String, selectedSim: Boolean) {
+        // Never place a call or grant a role on behalf of the user. ACTION_DIAL
+        // hands off only a reviewed number to Android's current default package.
+        screen = "keypad"
+        render()
+        val target = CallHandoffPolicy.destination(packageName, telecom.defaultDialerPackage, number)
+        val message = if (target == null) "GoreeCloud Dialer cannot handle this call directly. Open your current Phone app manually to dial. No call has been placed."
+            else "Open your current Phone app with this number? You must confirm the call there. No call has been placed." +
+                if (selectedSim) " Your selected SIM will not be transferred; choose it in that app." else ""
+        val dialog = AlertDialog.Builder(this).setTitle("Phone app required")
+            .setMessage(message)
+            .setNegativeButton("Cancel", null)
+        if (supportsPhoneRole()) dialog.setNeutralButton("Choose Phone app") { _, _ -> requestPhoneRole() }
+        if (target != null) dialog.setPositiveButton("Open current Phone app") { _, _ ->
+            val current = CallHandoffPolicy.destination(packageName, telecom.defaultDialerPackage, number)
+            if (current != target || PhoneMatcher.cleanNumber(enteredNumber) != number) {
+                showError("The Phone app or number changed. Review the number and try again.")
+            } else {
+                try {
+                    startActivity(Intent(Intent.ACTION_DIAL, Uri.fromParts("tel", number, null)).setPackage(target))
+                } catch (_: android.content.ActivityNotFoundException) {
+                    showError("Your current Phone app could not be opened. Open it directly to dial.")
+                } catch (_: SecurityException) {
+                    showError("Android blocked the Phone app handoff. Open it directly to dial.")
+                }
+            }
+        }
+        dialog.show()
     }
 
     private fun isDefaultPhone(): Boolean {
