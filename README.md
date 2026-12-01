@@ -55,3 +55,6 @@ Browse loaded contacts by Android source or Radicale address book, search nickna
 
 ### 0.2.9-dev foreground automatic refresh
 After a successful remembered login, opt into Contacts → Radicale contacts → Automatically refresh while viewing Contacts. Reads start only on the visible, unlocked Contacts tab with no active Telecom call, focused editor or pending operation. The interval is 15 minutes after success, five minutes after failure; the saved timestamp is shown. A read already in progress may finish after navigation or pause. No background service, new permission, server mutation or call-triggered read. Disconnect disables the preference and erases the saved session.
+
+### 0.3.0-dev contact navigation and UI polish
+Tap a Radicale contact to open a dedicated native read-only profile with avatar, explicit call/message actions and contact fields. Android contacts retain their system details route. Profiles are not serialized into Activity state. Alphabetical browsing uses Latin A–Z with accent normalization and # for other names; the loaded directory is paginated in 50-row increments. Keypad favorites shortcut, compact controls, handset icon and meaningful Recents/Contacts empty states reuse existing Lagoon design tokens. No new permissions, server or contact writes.
