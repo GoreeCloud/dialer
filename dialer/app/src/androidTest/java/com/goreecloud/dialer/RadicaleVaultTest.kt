@@ -16,7 +16,7 @@ class RadicaleVaultTest {
         assertFalse("Refusing to modify existing saved contact data", vault.exists())
         val session = RadicaleVault.Session("synthetic-user","synthetic-test-secret",
             listOf(RadicaleCard("Synthetic Person",listOf("+12025550100"),listOf("test@example.invalid"),
-                "Example", "Test", true, null)), 12345L)
+                "Example", "Test", true, null, "/synthetic-user/family/", "Family", "Sam", listOf("Example Street"), "2000-01-02", listOf("https://example.invalid/"))), 12345L)
         val token = RadicaleVault.lease()
         val file = File(context.noBackupFilesDir,"radicale-v1.enc")
         try {

@@ -80,6 +80,7 @@ class DialerActivity : ComponentActivity() {
     private var remoteGeneration = 0L
     private var remoteLoading = false
     private var remoteStatus = "Not connected"
+    private var contactBookFilter: String? = null
     private var remoteContacts: List<Contact> = emptyList()
     private var combinedNameIndex: Map<String, String> = emptyMap()
     private var combinedPhotoIndex: Map<String, android.graphics.Bitmap> = emptyMap()
@@ -791,6 +792,24 @@ class DialerActivity : ComponentActivity() {
                 Manifest.permission.READ_CONTACTS, 201)
         }
         val all = availableContacts()
+        val books = all.mapNotNull { it.remote }.filter { it.bookId.isNotBlank() }
+            .distinctBy { it.bookId }.sortedBy { it.bookName.lowercase(java.util.Locale.ROOT) }
+        if (contactBookFilter != null && contactBookFilter != "" && books.none { it.bookId == contactBookFilter }) contactBookFilter = null
+        if (remoteContacts.isNotEmpty()) {
+            val bookTitle = when (contactBookFilter) {
+                null -> "All sources"
+                "" -> "Android contacts"
+                else -> books.firstOrNull { it.bookId == contactBookFilter }?.bookName ?: "All sources"
+            }
+            body.addView(action("Address book: $bookTitle", R.color.surface_tonal, R.color.text_main) {
+                val ids = listOf<String?>(null, "") + books.map { it.bookId }
+                val labels = listOf("All sources", "Android contacts") + books.map { it.bookName + " · Radicale" }
+                AlertDialog.Builder(this).setTitle("Show contacts from")
+                    .setSingleChoiceItems(labels.toTypedArray(), ids.indexOf(contactBookFilter)) { dialog, index ->
+                        contactBookFilter = ids[index]; dialog.dismiss(); render()
+                    }.setNegativeButton("Cancel", null).show()
+            })
+        }
         if (allowed(Manifest.permission.READ_CONTACTS) && contacts == null) {
             body.addView(label("Loading Android contacts…", 15f, R.color.text_soft))
         }
@@ -834,14 +853,15 @@ class DialerActivity : ComponentActivity() {
             val term = contactFilter.trim()
             val saved = favorites.all()
             val found = all.asSequence()
+                .filter { RadicaleBrowser.visible(contactBookFilter, it.remote) }
                 .filter { !favoritesOnly || it.remote?.favorite == true || it.id.toString() in saved }
                 .filter { entry ->
                     term.isEmpty() || entry.name.contains(term, ignoreCase = true) ||
                         entry.number.contains(term, ignoreCase = true) ||
-                        entry.remote?.organization?.contains(term, ignoreCase = true) == true ||
-                        entry.remote?.emails?.any { it.contains(term, ignoreCase = true) } == true ||
+                        entry.remote?.let { RadicaleBrowser.matches(it, term) } == true ||
                         (term.all(Char::isDigit) && PhoneMatcher.matches(term, entry.name, entry.number))
                 }.sortedByDescending { it.remote?.favorite == true || it.id.toString() in saved }
+                .distinctBy { entry -> entry.remote?.let { it to entry.photo } ?: (entry.id to entry.number) }
                 .take(70).toList()
             if (found.isEmpty()) {
                 results.addView(label(if (favoritesOnly) "No matching favorites. Add a favorite from All contacts."
@@ -850,17 +870,25 @@ class DialerActivity : ComponentActivity() {
             found.forEach { entry ->
                 val selected = entry.remote?.favorite == true || entry.id.toString() in saved
                 val options = mutableListOf<Pair<String, () -> Unit>>()
-                if (entry.number.isNotBlank()) options.add("Message" to { openSms(entry.number) })
-                if (entry.remote != null) options.add("View Radicale profile" to { showRemoteProfile(entry.remote) })
+                if (entry.number.isNotBlank()) options.add("Message" to {
+                    if (entry.remote != null) chooseProfileNumber(entry.remote, "Message", ::openSms)
+                    else openSms(entry.number)
+                })
+                if (entry.remote != null) options.add("View Radicale profile" to { showRemoteProfile(entry.remote, entry.photo) })
                 else {
                     options.add("View contact details" to { viewContact(entry.id) })
                     options.add((if (selected) "Remove favorite" else "Add favorite") to { favorites.toggle(entry.id); fillResults() })
                 }
-                val subtitle = listOfNotNull(entry.number.takeIf { it.isNotBlank() },
-                    entry.remote?.organization?.takeIf { it.isNotBlank() }, if (entry.remote != null) "Radicale" else null,
+                val numberLabel = if ((entry.remote?.phones?.size ?: 0) > 1) "${entry.remote!!.phones.size} phone numbers" else entry.number.takeIf { it.isNotBlank() }
+                val subtitle = listOfNotNull(numberLabel,
+                    entry.remote?.organization?.takeIf { it.isNotBlank() },
+                    entry.remote?.let { it.bookName.ifBlank { "Radicale" } },
                     if (selected) "Favorite" else null).joinToString(" · ")
                 results.addView(personRow(entry.name, subtitle, initials(entry.name), R.color.brand,
-                    if (entry.number.isNotBlank()) ({ enteredNumber = entry.number; placeCall() }) else null, options, entry.photo))
+                    if (entry.number.isNotBlank()) ({
+                        if (entry.remote != null) chooseProfileNumber(entry.remote, "Call") { enteredNumber = it; placeCall() }
+                        else { enteredNumber = entry.number; placeCall() }
+                    }) else null, options, entry.photo))
                 results.addView(separator())
             }
             if (term.isEmpty() && all.size > 70)
@@ -1038,6 +1066,7 @@ class DialerActivity : ComponentActivity() {
         val cleared = runCatching { remoteVault.clear() }.isSuccess
         remoteLease = RadicaleVault.lease()
         remoteContacts = emptyList()
+        contactBookFilter = null
         remoteStatus = if (cleared) "Not connected" else "Could not erase saved session · retry disconnect"
         rebuildContactIndex()
     }
@@ -1108,7 +1137,7 @@ class DialerActivity : ComponentActivity() {
     private fun projectRadicale(cards: List<RadicaleCard>): List<Contact> {
         var photoBudget = 8L * 1024 * 1024
         val rows = mutableListOf<Contact>()
-        for (card in cards) {
+        for (card in RadicaleBrowser.unique(cards)) {
             val bitmap = if (photoBudget > 0) RadicalePhoto.decode(card.photo) else null
             val photo = bitmap?.takeIf { it.byteCount <= photoBudget }
             if (bitmap != null && photo == null) bitmap.recycle()
@@ -1201,13 +1230,38 @@ class DialerActivity : ComponentActivity() {
         }
     }
 
-    private fun showRemoteProfile(card: RadicaleCard) {
-        val fields = mutableListOf("Source: Radicale (read-only)")
-        if (card.organization.isNotBlank()) fields.add("Organization: ${card.organization}")
-        if (card.title.isNotBlank()) fields.add("Title: ${card.title}")
-        fields.addAll(card.phones.map { "Phone: $it" })
-        fields.addAll(card.emails.map { "Email: $it" })
-        AlertDialog.Builder(this).setTitle(card.name).setMessage(fields.joinToString("\n"))
+    private fun chooseProfileNumber(card: RadicaleCard, actionName: String, onChosen: (String) -> Unit) {
+        val numbers = card.phones
+        if (numbers.size == 1) onChosen(numbers.single())
+        else if (numbers.isNotEmpty()) AlertDialog.Builder(this).setTitle("$actionName · ${card.name}")
+            .setItems(numbers.toTypedArray()) { _, index -> onChosen(numbers[index]) }
+            .setNegativeButton("Cancel", null).show()
+    }
+
+    private fun showRemoteProfile(card: RadicaleCard, photo: android.graphics.Bitmap?) {
+        val fields = column(16)
+        photo?.let { fields.addView(photoView(it), LinearLayout.LayoutParams(dp(88), dp(88)).apply { gravity = Gravity.CENTER_HORIZONTAL }) }
+        fields.addView(label(card.name, 22f, R.color.text_main, true))
+        fields.addView(label("Radicale · " + card.bookName.ifBlank { "Read-only profile" }, 13f, R.color.text_soft))
+        fun field(title: String, value: String) {
+            if (value.isNotBlank()) {
+                fields.addView(label(title, 12f, R.color.text_soft, true))
+                fields.addView(label(value, 16f, R.color.text_main))
+            }
+        }
+        field("Nickname", card.nickname)
+        field("Organization", card.organization)
+        field("Job title", card.title)
+        card.phones.forEach { field("Phone", it) }
+        card.emails.forEach { field("Email", it) }
+        card.addresses.forEach { field("Address", it) }
+        field("Birthday", card.birthday)
+        card.websites.forEach { field("Website (text only)", it) }
+        if (card.phones.isNotEmpty()) fields.addView(twoActions("Call" to {
+            chooseProfileNumber(card, "Call") { enteredNumber = it; placeCall() }
+        }, "Message" to { chooseProfileNumber(card, "Message", ::openSms) }))
+        val scroll = ScrollView(this).apply { addView(fields) }
+        AlertDialog.Builder(this).setTitle("Contact profile").setView(scroll)
             .setPositiveButton("Close", null).show()
     }
 

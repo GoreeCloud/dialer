@@ -215,3 +215,17 @@ photos remain hidden on locked in-call UI. A lost/unavailable key requires
 erasing the saved session and connecting again. Android test code covers
 round-trip, ciphertext confidentiality checks, tamper detection, lease
 invalidation and erasure using synthetic records only.
+
+## Standalone 0.2.8-dev — expanded contact browser
+
+CardDAV discovery captures address-book names and identifiers. The Contacts
+screen filters the loaded directory by source/book; caller matching continues
+to use all loaded sources. This is a display filter, not selective network
+sync. Multi-number remote profiles are grouped into one row, with explicit
+number selection for calls and messages. Identical remote projections in the
+same book are collapsed without modifying any vCard; differing profiles and
+photos remain separate. No fuzzy or cross-source merge. Profiles display
+embedded photos, nicknames, addresses, birthdays and website text as well as
+existing fields. No external URL is followed. Existing encrypted snapshots
+can be read with missing new fields defaulting to empty; refresh for metadata.
+No new permission or server. Synthetic browser and vault test data only.
