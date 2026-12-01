@@ -876,6 +876,7 @@ class DialerActivity : ComponentActivity() {
         contactTools.addView(compactAction("+  Create contact", true) { createContact(null) }, controlParams(contactTools, true))
         contactTools.addView(compactAction("Sources", false) { showRadicaleOptions() }, controlParams(contactTools, false))
         body.addView(contactTools)
+        body.addView(compactAction("Open GoreeCloud Contacts", false) { openGoreeCloudContacts() })
         body.addView(settingsRow("Radicale contacts", remoteStatus) { showRadicaleOptions() }.apply { topMargin(6) })
         if (!allowed(Manifest.permission.READ_CONTACTS)) {
             permissionCard(body,
@@ -948,9 +949,22 @@ class DialerActivity : ComponentActivity() {
             val term = contactFilter.trim()
             val saved = favorites.all()
             val currentContacts = availableContacts()
+            val localGroups = currentContacts.filter { it.remote == null && it.id >= 0 }.groupBy { it.id }
+            val localProfiles = localGroups.mapNotNull { (id, entries) ->
+                val name = entries.map { it.name }.distinct().singleOrNull()
+                if (name == null) null else id to ContactReconciliation.Profile(name, entries.map { it.number })
+            }.toMap()
+            val remoteProfiles = currentContacts.filter { it.remote != null }
+                .distinctBy { it.remote to it.photo }
+            val links = if (contactBookFilter == null && contacts != null && !contactsFailed && !contactsLoading && localGroups.values.sumOf { it.size } < 1500) ContactReconciliation.links(localProfiles,
+                remoteProfiles.map { ContactReconciliation.Profile(it.name, it.remote!!.phones) }) else emptyMap()
+            val linked = links.map { (index, id) -> (remoteProfiles[index].remote to remoteProfiles[index].photo) to id }.toMap()
+            val hiddenLocal = links.values.toSet()
             val matching = currentContacts.asSequence()
+                .filter { it.remote != null || it.id !in hiddenLocal }
                 .filter { RadicaleBrowser.visible(contactBookFilter, it.remote) }
-                .filter { !favoritesOnly || it.remote?.favorite == true || it.id.toString() in saved }
+                .filter { !favoritesOnly || it.remote?.favorite == true || it.id.toString() in saved ||
+                    linked[it.remote to it.photo]?.toString() in saved }
                 .filter { entry ->
                     term.isEmpty() || entry.name.contains(term, ignoreCase = true) ||
                         entry.number.contains(term, ignoreCase = true) ||
@@ -985,7 +999,8 @@ class DialerActivity : ComponentActivity() {
                     results.addView(label(section, 13f, R.color.brand, true).apply { topMargin(8) })
                     lastSection = section
                 }
-                val selected = entry.remote?.favorite == true || entry.id.toString() in saved
+                val linkedId = linked[entry.remote to entry.photo]
+                val selected = entry.remote?.favorite == true || entry.id.toString() in saved || linkedId?.toString() in saved
                 val options = mutableListOf<Pair<String, () -> Unit>>()
                 if (entry.number.isNotBlank()) options.add("Message" to {
                     if (entry.remote != null) chooseProfileNumber(entry.remote, "Message", ::openSms)
@@ -996,10 +1011,14 @@ class DialerActivity : ComponentActivity() {
                     options.add("View contact details" to { viewContact(entry.id) })
                     options.add((if (selected) "Remove favorite" else "Add favorite") to { favorites.toggle(entry.id); fillResults() })
                 }
+                if (linkedId != null) options.add("Open linked Android contact" to {
+                    if (allowed(Manifest.permission.READ_CONTACTS) && contacts.orEmpty().any { it.id == linkedId }) viewContact(linkedId)
+                })
                 val numberLabel = if ((entry.remote?.phones?.size ?: 0) > 1) "${entry.remote!!.phones.size} phone numbers" else entry.number.takeIf { it.isNotBlank() }
                 val subtitle = listOfNotNull(numberLabel,
                     entry.remote?.organization?.takeIf { it.isNotBlank() },
                     entry.remote?.let { it.bookName.ifBlank { "Radicale" } },
+                    if (linkedId != null) "Also on Android" else null,
                     if (selected) "Favorite" else null).joinToString(" · ")
                 results.addView(personRow(entry.name, subtitle, initials(entry.name), R.color.brand,
                     if (entry.number.isNotBlank()) ({
@@ -2050,6 +2069,18 @@ class DialerActivity : ComponentActivity() {
     }
 
     /** Read-only details are displayed by the user's chosen contact provider. */
+    private fun openGoreeCloudContacts() {
+        // Launcher handoff only: no account, phone number, URI, credential or extra is sent.
+        val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+            .setClassName("com.goreecloud.contacts.dav", "com.goreecloud.contacts.dav.MainActivity")
+        try { startActivity(intent) }
+        catch (_: android.content.ActivityNotFoundException) {
+            showError("GoreeCloud Contacts is not installed. Install its native app to manage Radicale contacts.")
+        } catch (_: SecurityException) {
+            showError("Android could not open GoreeCloud Contacts.")
+        }
+    }
+
     private fun viewContact(id: Long) {
         if (id <= 0L || !allowed(Manifest.permission.READ_CONTACTS)) {
             showError("Contact access is not available.")

@@ -257,3 +257,12 @@ clears the session. No server mutations or new permission. Call hero, timer,
 and answer/decline/end actions retain Telecom presentation and capabilities.
 Synthetic policy tests cover scope validation and timer bounds; live runtime
 and carrier acceptance remain necessary.
+
+## Standalone 0.3.2-dev
+Conservative one-to-one cross-source display reconciliation uses exact names and
+loaded supported phone-number sets. Ambiguous, mismatched, incomplete and
+potentially truncated Android reads remain separate. Only All sources
+consolidates rows. Underlying contacts and source-specific views remain intact.
+The native Contacts launcher handoff sends no data or extras. No added permission,
+server or shared credential store. Shared Identity and profile routing remain
+unimplemented pending verified interoperability contracts.
