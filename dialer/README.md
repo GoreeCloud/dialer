@@ -106,3 +106,31 @@ Do not rely on the preview for emergency calls; physical role, ring, notificatio
 emergency-callback, carrier and OEM acceptance remain required.
 
 Platform reference: https://developer.android.com/reference/android/telecom/CallScreeningService
+
+## Standalone 0.2.3-dev — speed dial, caller identity and visual consistency
+
+Speed dial slots 2–9 store user-selected full telephone numbers in app-private
+preferences. Manage them from the keypad or Settings, and long-press an assigned
+key to load its number. A nonempty different draft requires confirmation before
+replacement. No shortcut dispatches a call; the existing explicit Call button and
+Telecom permission/role checks still apply. Remove individual slots or clear all
+Dialer local data. No contact names are persisted.
+
+Recent calls resolve names from the permission-gated in-memory Android contact
+snapshot. Exact full-number formatting-only matches are accepted, ambiguous
+names and country-code guesses are not. Caller display-name presentation is
+respected separately from number presentation. Withheld numbers are not resolved.
+The name index is computed by the existing provider worker and discarded with
+the provider snapshot. Recent search supports known names and visible numbers.
+The new Compose overview counts only the latest up to 150 accessible call-log
+records, not lifetime totals; no extra permissions or data persistence.
+
+The View theme now uses exact Lagoon roles from the pinned GC UI palette,
+including positive/negative foreground colors. A provisional adaptive launcher
+icon reuses the existing handset vector and canonical Lagoon brand color;
+the central brand-assets repository has no approved Dialer icon as of review.
+The adaptive candidate is not founder-approved official artwork. No change to
+the notification icon or Telecom calling path.
+
+Physical carrier, lock-screen, SIM, accessibility, launcher and emergency
+routing/callback acceptance remain pending.

@@ -139,6 +139,30 @@ class DialerRuntimeSmokeTest {
         assertFalse(store.enabled())
     }
 
+    @Test fun speedDialStoresValidatedSlotsAndLoadsWithoutCalling() {
+        val store = SpeedDialStore(InstrumentationRegistry.getInstrumentation().targetContext)
+        store.clear()
+        try {
+            assertFalse(store.assign(1, "2025550132"))
+            assertFalse(store.assign(2, "911"))
+            assertTrue(store.assign(2, "+1 (202) 555-0132"))
+            assertEquals(mapOf(2 to "+12025550132"), store.entries())
+            val scenario = ActivityScenario.launch(DialerActivity::class.java)
+            try {
+                composeRule.onNodeWithContentDescription("2, ABC. Long press to load speed dial")
+                    .performSemanticsAction(SemanticsActions.OnLongClick)
+                scenario.onActivity { activity ->
+                    val edit = descendants(activity.window.decorView).filterIsInstance<EditText>().first()
+                    assertEquals("+12025550132", edit.text.toString())
+                    assertTrue(textExists(activity.window.decorView, "Call a number"))
+                    assertTrue(button(activity.window.decorView, "Call").isShown)
+                }
+            } finally { scenario.close() }
+            store.remove(2)
+            assertTrue(store.entries().isEmpty())
+        } finally { store.clear() }
+    }
+
     @Test fun captureOfflineEmptyStateScreensForReview() {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val scenario = ActivityScenario.launch(DialerActivity::class.java)
