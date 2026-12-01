@@ -295,3 +295,7 @@ Incoming calls presented above the lock screen display a generic caller label, n
 ### Approved launcher provenance
 
 The founder-approved launcher is unchanged, with byte-identical central assets pinned at [brand-assets revision 8c99796](https://github.com/GoreeCloud/brand-assets/tree/8c9979683ec0a36766ca9784850730b70b49a266/products/dialer). `dialer/brand-pin.json` (or `brand-pin.json` in the Android project) records source checksums, and offline CI verifies the resources and upstream Material Icons license. The APK carries the Apache-2.0 license and adaptation notice in assets/licenses. No new graphic license or trademark permission is inferred.
+
+### Interrupted offline directory recovery
+
+Recognizes Android AtomicFile legacy committed backups and lets Android restore them before AES-GCM authentication; ignores uncommitted replacement files. Disconnect checks that all snapshot remnants are removed. Synthetic instrumentation tests exercise restart recovery, partial replacement, and uncommitted-file rejection. No changes to network requests, credentials, or storage encryption.

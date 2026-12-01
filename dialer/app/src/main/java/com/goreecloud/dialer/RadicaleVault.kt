@@ -18,7 +18,13 @@ import java.util.Base64
 internal class RadicaleVault(context: Context) {
     data class Session(val user: String, val password: String, val cards: List<RadicaleCard>, val savedAt: Long,
         val selectedBooks: Set<String>? = null, val books: List<RadicaleBook> = emptyList())
-    private val file = AtomicFile(File(context.noBackupFilesDir, "radicale-v1.enc"))
+    private val base = File(context.noBackupFilesDir, "radicale-v1.enc")
+    private val file = AtomicFile(base)
+    // Android's legacy AtomicFile protocol moves the last committed value to
+    // .bak before writing. openRead() restores it, including on newer Android.
+    // Never regard an uncommitted .new file as a saved session.
+    private val backup = File(base.path + ".bak")
+    private fun hasCommittedSnapshot(): Boolean = base.exists() || backup.exists()
     companion object {
         private const val ALIAS = "goreecloud.dialer.radicale.v1"
         private const val LIMIT = 36 * 1024 * 1024
@@ -37,14 +43,16 @@ internal class RadicaleVault(context: Context) {
                 .setKeySize(256).setRandomizedEncryptionRequired(true).build())
         }.generateKey()
     }
-    fun exists(): Boolean = synchronized(lock) { file.baseFile.exists() }
+    fun exists(): Boolean = synchronized(lock) { hasCommittedSnapshot() }
     fun clear() = synchronized(lock) {
         ++epoch
         file.delete()
+        File(base.path + ".new").delete()
         keys().deleteEntry(ALIAS)
+        check(!hasCommittedSnapshot() && !File(base.path + ".new").exists()) { "Saved session cleanup incomplete" }
     }
     fun read(token: Long): Session? = synchronized(lock) {
-        if (token != epoch || !file.baseFile.exists()) return@synchronized null
+        if (token != epoch || !hasCommittedSnapshot()) return@synchronized null
         val data = file.openRead().use { stream ->
             val output = java.io.ByteArrayOutputStream()
             val buffer = ByteArray(8192)
