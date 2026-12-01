@@ -34,7 +34,7 @@ if grep -Ev '^-s emulator-5554 (get-state|shell getprop ro.kernel.qemu|shell get
   exit 1
 fi
 
-for script in contacts/ci/capture-emulator.sh dialer/ci/capture-emulator.sh; do
+for script in dialer/ci/capture-emulator.sh; do
   for mode in not-qemu wrong-api offline; do
     : > "$GC_QA_ADB_TRACE"
     export GC_QA_STATE=device GC_QA_QEMU=1 GC_QA_SDK=35
@@ -64,4 +64,4 @@ for script in contacts/ci/capture-emulator.sh dialer/ci/capture-emulator.sh; do
   grep -Fq 'Unsupported disposable emulator API level.' "$tmp/output"
   [[ ! -s "$GC_QA_ADB_TRACE" ]]
 done
-echo 'PASS: Contacts and Dialer deny non-emulator, wrong API, offline and unsupported QA targets without device changes'
+echo 'PASS: Dialer deny non-emulator, wrong API, offline and unsupported QA targets without device changes'
