@@ -54,7 +54,15 @@ class DialerRuntimeSmokeTest {
             scenario.onActivity { activity ->
                 val root = activity.window.decorView
                 assertTrue(textExists(root, "Call a number"))
-                assertTrue(button(root, "Call").isShown)
+                val call = button(root, "Call")
+                assertTrue(call.isShown)
+                assertTrue(generateSequence<android.view.View>(call) { it.parent as? android.view.View }
+                    .none { it is android.widget.ScrollView })
+                val visibleCall = android.graphics.Rect()
+                assertTrue(call.getGlobalVisibleRect(visibleCall))
+                assertEquals(call.height, visibleCall.height())
+                assertTrue(call.compoundDrawables.all { it == null })
+                assertTrue(call.gravity and android.view.Gravity.HORIZONTAL_GRAVITY_MASK == android.view.Gravity.CENTER_HORIZONTAL)
                 assertTrue(textExists(root, "Private by default"))
             }
             composeRule.onNodeWithText("Contacts").performClick()
@@ -68,7 +76,9 @@ class DialerRuntimeSmokeTest {
                     view.contentDescription?.toString() == "Calling, Speed dial, SIM and voicemail"
                 }
                 calling.performClick()
-                button(it.window.decorView, "Carrier voicemail")
+                assertTrue(descendants(it.window.decorView).any { row ->
+                    row.contentDescription?.toString() == "Carrier voicemail, Open carrier voicemail" && row.isClickable
+                })
                 button(it.window.decorView, "‹  Settings").performClick()
                 val permissions = descendants(it.window.decorView).first { view ->
                     view.contentDescription?.toString() == "Permissions, Contacts, call history, notifications"
