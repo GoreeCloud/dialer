@@ -16,7 +16,8 @@ import java.util.Base64
 
 /** Explicit opt-in encrypted snapshot. No backup, plaintext fallback or network access. */
 internal class RadicaleVault(context: Context) {
-    data class Session(val user: String, val password: String, val cards: List<RadicaleCard>, val savedAt: Long)
+    data class Session(val user: String, val password: String, val cards: List<RadicaleCard>, val savedAt: Long,
+        val selectedBooks: Set<String>? = null, val books: List<RadicaleBook> = emptyList())
     private val file = AtomicFile(File(context.noBackupFilesDir, "radicale-v1.enc"))
     companion object {
         private const val ALIAS = "goreecloud.dialer.radicale.v1"
@@ -83,7 +84,20 @@ internal class RadicaleVault(context: Context) {
                     if (o.has("addresses")) strings("addresses",8) else emptyList(),
                     o.optString("birthday"), if (o.has("websites")) strings("websites",8) else emptyList())
             }
-            Session(user,password,cards,root.getLong("saved"))
+            val selected = if (root.has("selectedBooks")) {
+                val a = root.getJSONArray("selectedBooks")
+                require(a.length() <= RadicaleDirectory.MAX_BOOKS)
+                (0 until a.length()).map { a.getString(it) }.toSet().also { require(RadicaleBookScope.valid(user,it)) }
+            } else null
+            val books = if (root.has("books")) {
+                val a = root.getJSONArray("books")
+                require(a.length() <= RadicaleDirectory.MAX_BOOKS)
+                (0 until a.length()).map { i -> val b = a.getJSONObject(i)
+                    RadicaleBook(b.getString("id"), b.getString("name").take(120))
+                }.also { require(RadicaleBookScope.valid(user,it.map { b -> b.id }.toSet())) }
+            } else emptyList()
+            require(selected == null || cards.all { it.bookId in selected })
+            Session(user,password,cards,root.getLong("saved"),selected,books)
         } finally { plain.fill(0) }
     }
     fun write(token: Long, session: Session): Boolean = synchronized(lock) {
@@ -100,8 +114,15 @@ internal class RadicaleVault(context: Context) {
             card.photo?.let { o.put("mime",it.mime).put("photo",Base64.getEncoder().encodeToString(it.bytes)) }
             cards.put(o)
         }
-        val plain = JSONObject().put("user",session.user).put("password",session.password)
-            .put("saved",session.savedAt).put("cards",cards).toString().toByteArray(Charsets.UTF_8)
+        require(session.selectedBooks == null || (RadicaleBookScope.valid(session.user,session.selectedBooks) &&
+            session.cards.all { it.bookId in session.selectedBooks }))
+        require(session.books.size <= RadicaleDirectory.MAX_BOOKS &&
+            RadicaleBookScope.valid(session.user,session.books.map { it.id }.toSet()))
+        val root = JSONObject().put("user",session.user).put("password",session.password)
+            .put("saved",session.savedAt).put("cards",cards)
+        session.selectedBooks?.let { root.put("selectedBooks",JSONArray(it.toList())) }
+        root.put("books",JSONArray(session.books.map { JSONObject().put("id",it.id).put("name",it.name) }))
+        val plain = root.toString().toByteArray(Charsets.UTF_8)
         try {
             require(plain.size <= LIMIT - 30)
             val cipher = Cipher.getInstance("AES/GCM/NoPadding")

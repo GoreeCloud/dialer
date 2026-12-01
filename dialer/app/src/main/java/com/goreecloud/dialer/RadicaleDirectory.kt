@@ -91,16 +91,18 @@ internal class RadicaleDirectory(user: String, password: String) {
             h to requireNotNull(ok)
         }
     }
-    fun read(): List<RadicaleCard> {
+    fun read(selected: Set<String>? = null): RadicaleRead {
+        require(selected == null || RadicaleBookScope.valid(username, selected))
         remaining = 32L * 1024 * 1024
         val root = "/$username/"
         val books = xml("PROPFIND",root,"""<d:propfind xmlns:d="DAV:"><d:prop><d:resourcetype/><d:displayname/></d:prop></d:propfind>""")
             .filter { prop(it.second,CARDDAV,"addressbook") != null }
             .map { (path, element) -> path to (prop(element,DAV,"displayname")?.textContent.orEmpty().filterNot { it.isISOControl() }.trim().take(120).ifBlank { path.trimEnd('/').substringAfterLast('/') }) }.distinctBy { it.first }
         require(books.size <= MAX_BOOKS && books.all { it.first != root && it.first.endsWith("/") })
+        val discovered = books.map { RadicaleBook(it.first, it.second) }
         val cards = mutableListOf<RadicaleCard>()
         var seen = 0
-        for ((book, name) in books) {
+        for ((book, name) in RadicaleBookScope.select(discovered, selected)) {
             val rows = xml("REPORT",book,"""<c:addressbook-query xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:carddav"><d:prop><c:address-data/></d:prop><c:filter/></c:addressbook-query>""")
             for ((href, p) in rows) {
                 check(!cancelled)
@@ -108,7 +110,7 @@ internal class RadicaleDirectory(user: String, password: String) {
                 RadicaleCards.parse(requireNotNull(prop(p,CARDDAV,"address-data")).textContent)?.let { cards.add(it.copy(bookId = book, bookName = name)) }
             }
         }
-        return cards
+        return RadicaleRead(discovered, cards)
     }
     class AuthenticationFailed : Exception()
 }
