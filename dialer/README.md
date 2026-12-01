@@ -196,3 +196,22 @@ Contacts → Radicale contacts or Settings → Radicale contacts opens a separat
 The read is bounded to 12 address books, 1500 vCards, 32 MiB total response data and 3000 directory rows. Over-limit or failed reads do not replace the previous complete session snapshot. Names, phones, email, organization, title and favorite flag are projected from the vCard; groups, archived and trashed cards are excluded. Embedded JPEG/PNG photos follow the upstream 96 KiB limit, dimensions are validated, thumbnails are sampled and total bitmap memory is bounded. External photo references are not downloaded. Names/photos used for caller identification require exact visible telephone-number matches; ambiguous identities do not resolve. Photos are hidden in the live-call pane on a locked device. Android contacts access is optional and separate. Remote favorites are read from the server; no remote editing. Contact profiles with no supported telephone number can be viewed but not called.
 
 This first implementation is session-only: login, directory and photos are held in memory, lost when Activity is destroyed (including rotation) or disconnected. No encrypted persistent cache or shared account credentials yet; reconnect as needed. Authenticated production read and physical device acceptance remain open. Server health/anonymous 401 verified without reading personal address books. Existing screening/Telecom policy is unchanged.
+
+## Standalone 0.2.7-dev — optional encrypted offline directory
+
+This supersedes the session-only restriction for explicitly opted-in users.
+Session-only remains default. Remembered credentials and the last complete
+bounded contact projection use authenticated AES-256-GCM encryption with
+an Android Keystore key, randomized IV, and AtomicFile in noBackupFilesDir.
+Restore performs no network calls; the saved timestamp identifies cached data.
+A failed refresh preserves the last successful snapshot unless authentication
+is denied, in which case the remembered session is cleared. Disconnect and
+Clear Dialer local data erase the file and encryption key. No plaintext
+fallback, contact export, write permission, or background refresh. A shared
+lease prevents delayed writes from superseded Activity instances or sign-out.
+Keystore access depends on the device and Android user; no device-credential
+prompt is imposed so saved callers can be resolved after app startup. Remote
+photos remain hidden on locked in-call UI. A lost/unavailable key requires
+erasing the saved session and connecting again. Android test code covers
+round-trip, ciphertext confidentiality checks, tamper detection, lease
+invalidation and erasure using synthetic records only.

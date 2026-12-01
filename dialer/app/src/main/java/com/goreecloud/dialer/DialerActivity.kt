@@ -74,6 +74,9 @@ class DialerActivity : ComponentActivity() {
     private var contacts: List<Contact>? = null
     private val remoteWorker = BoundedProviderWorker()
     private var remoteClient: RadicaleDirectory? = null
+    private val remoteVault by lazy { RadicaleVault(applicationContext) }
+    private var remoteLease = 0L
+    private var rememberedLogin: Pair<String, String>? = null
     private var remoteGeneration = 0L
     private var remoteLoading = false
     private var remoteStatus = "Not connected"
@@ -157,6 +160,7 @@ class DialerActivity : ComponentActivity() {
             }
         })
         render()
+        restoreRadicale()
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
@@ -229,6 +233,7 @@ class DialerActivity : ComponentActivity() {
         remoteGeneration++
         remoteClient?.close()
         remoteClient = null
+        rememberedLogin = null
         remoteContacts = emptyList()
         combinedPhotoIndex = emptyMap()
         combinedNameIndex = emptyMap()
@@ -1028,19 +1033,31 @@ class DialerActivity : ComponentActivity() {
         remoteGeneration++
         remoteClient?.close()
         remoteClient = null
+        rememberedLogin = null
         remoteLoading = false
+        val cleared = runCatching { remoteVault.clear() }.isSuccess
+        remoteLease = RadicaleVault.lease()
         remoteContacts = emptyList()
-        remoteStatus = "Not connected"
+        remoteStatus = if (cleared) "Not connected" else "Could not erase saved session · retry disconnect"
         rebuildContactIndex()
     }
 
     private fun showRadicaleOptions() {
+        if (remoteLoading) {
+            showError("Directory operation in progress.")
+            return
+        }
         if (remoteClient == null) {
-            showRadicaleLogin()
+            if (remoteVault.exists()) {
+                AlertDialog.Builder(this).setTitle("Saved Radicale session")
+                    .setMessage("The saved session is unavailable. Erase it before connecting again.")
+                    .setPositiveButton("Erase saved session") { _, _ -> disconnectRadicale(); render() }
+                    .setNegativeButton("Cancel", null).show()
+            } else showRadicaleLogin()
             return
         }
         AlertDialog.Builder(this).setTitle("Radicale contacts")
-            .setMessage("$remoteStatus\nRead-only · https://radicale.goreecloud.com\nSession data stays in memory until disconnect or Activity destruction.")
+            .setMessage("$remoteStatus\nRead-only · https://radicale.goreecloud.com\nRefresh reads the server. Disconnect erases saved credentials and contacts. Remembered sessions use encrypted device storage.")
             .setPositiveButton("Refresh") { _, _ -> if (!remoteLoading) refreshRadicale() }
             .setNeutralButton("Disconnect") { _, _ -> disconnectRadicale(); render() }
             .setNegativeButton("Close", null).show()
@@ -1058,9 +1075,13 @@ class DialerActivity : ComponentActivity() {
             inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
             importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO
         }
-        fields.addView(user); fields.addView(password)
+        val remember = android.widget.CheckBox(this).apply {
+            text = "Remember sign-in and contacts on this device"
+            isChecked = false
+        }
+        fields.addView(user); fields.addView(password); fields.addView(remember)
         AlertDialog.Builder(this).setTitle("Connect Radicale")
-            .setMessage("Read your address books and embedded photos from radicale.goreecloud.com over HTTPS. No contact edits or uploads. Credentials and directory stay in memory for this Activity only; reconnect after restart.")
+            .setMessage("Read your address books and embedded photos from radicale.goreecloud.com over HTTPS. No contact edits or uploads. By default, credentials and contacts stay in memory. Enable Remember to encrypt credentials and the last successful directory on this device for offline access. Disconnect clears them.")
             .setView(fields)
             .setPositiveButton("Connect") { _, _ ->
                 val name = user.text.toString().trim()
@@ -1070,6 +1091,11 @@ class DialerActivity : ComponentActivity() {
                     showError("Enter a supported Radicale username and password.")
                 } else {
                     disconnectRadicale()
+                    if (remoteVault.exists()) {
+                        showError("Could not erase previous saved session. Retry disconnect.")
+                        return@setPositiveButton
+                    }
+                    rememberedLogin = if (remember.isChecked) name to secret else null
                     remoteClient = RadicaleDirectory(name, secret)
                     refreshRadicale()
                 }
@@ -1079,6 +1105,55 @@ class DialerActivity : ComponentActivity() {
             }.show()
     }
 
+    private fun projectRadicale(cards: List<RadicaleCard>): List<Contact> {
+        var photoBudget = 8L * 1024 * 1024
+        val rows = mutableListOf<Contact>()
+        for (card in cards) {
+            val bitmap = if (photoBudget > 0) RadicalePhoto.decode(card.photo) else null
+            val photo = bitmap?.takeIf { it.byteCount <= photoBudget }
+            if (bitmap != null && photo == null) bitmap.recycle()
+            if (photo != null) photoBudget -= photo.byteCount
+            val profile = card.copy(photo = null)
+            val numbers = card.phones.ifEmpty { listOf("") }
+            require(rows.size + numbers.size <= 3000)
+            numbers.forEach { number -> rows.add(Contact(profile.name, number, -1, profile, photo)) }
+        }
+        return rows
+    }
+
+    private fun restoreRadicale() {
+        remoteLease = RadicaleVault.lease()
+        if (!remoteVault.exists()) return
+        remoteLoading = true
+        remoteStatus = "Opening saved contacts…"
+        val lease = remoteLease
+        val generation = ++remoteGeneration
+        val accepted = remoteWorker.post {
+            val result = runCatching {
+                remoteVault.read(lease)?.let { session -> session to projectRadicale(session.cards) }
+            }
+            runOnUiThread {
+                if (generation != remoteGeneration || isFinishing || isDestroyed) return@runOnUiThread
+                remoteLoading = false
+                val restored = result.getOrNull()
+                if (restored != null) {
+                    val (session, rows) = restored
+                    rememberedLogin = session.user to session.password
+                    remoteClient = RadicaleDirectory(session.user, session.password)
+                    remoteContacts = rows
+                    val stamp = java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.SHORT, java.text.DateFormat.SHORT)
+                        .format(java.util.Date(session.savedAt))
+                    remoteStatus = "Offline contacts · saved $stamp"
+                } else remoteStatus = "Saved session unavailable · erase or reconnect"
+                rebuildContactIndex()
+                if (screen == "keypad" && currentFocus is EditText) refreshKeypadSuggestions?.invoke()
+                else if (screen == "recents") refreshRecentIdentities?.invoke()
+                else render()
+            }
+        }
+        if (!accepted) { remoteLoading = false; remoteStatus = "Saved session unavailable · retry" }
+    }
+
     private fun refreshRadicale() {
         val client = remoteClient ?: return
         if (remoteLoading) return
@@ -1086,19 +1161,17 @@ class DialerActivity : ComponentActivity() {
         remoteLoading = true
         remoteStatus = "Reading address books…"
         render()
+        val login = rememberedLogin
+        val lease = remoteLease
         val accepted = remoteWorker.post {
+            var saveFailed = false
             val result = runCatching {
-                var photoBudget = 8L * 1024 * 1024
-                val rows = mutableListOf<Contact>()
-                for (card in client.read()) {
-                    val bitmap = if (photoBudget > 0) RadicalePhoto.decode(card.photo) else null
-                    val photo = bitmap?.takeIf { it.byteCount <= photoBudget }
-                    if (bitmap != null && photo == null) bitmap.recycle()
-                    if (photo != null) photoBudget -= photo.byteCount
-                    val profile = card.copy(photo = null)
-                    val numbers = card.phones.ifEmpty { listOf("") }
-                    require(rows.size + numbers.size <= 3000)
-                    numbers.forEach { number -> rows.add(Contact(profile.name, number, -1, profile, photo)) }
+                val cards = client.read()
+                val rows = projectRadicale(cards)
+                if (login != null) {
+                    saveFailed = runCatching {
+                        check(remoteVault.write(lease, RadicaleVault.Session(login.first, login.second, cards, System.currentTimeMillis())))
+                    }.isFailure
                 }
                 rows
             }
@@ -1107,12 +1180,13 @@ class DialerActivity : ComponentActivity() {
                 remoteLoading = false
                 if (result.isSuccess) {
                     remoteContacts = result.getOrThrow()
-                    remoteStatus = "Connected · ${remoteContacts.mapNotNull { it.remote }.distinct().size} profiles"
+                    remoteStatus = "Connected · ${remoteContacts.mapNotNull { it.remote }.distinct().size} profiles" +
+                        if (saveFailed) " · offline save failed" else if (login != null) " · saved offline" else ""
                 } else if (result.exceptionOrNull() is RadicaleDirectory.AuthenticationFailed) {
                     disconnectRadicale()
                     remoteStatus = "Sign-in failed · check credentials"
                 } else {
-                    remoteStatus = "Read failed · " + if (remoteContacts.isEmpty()) "no directory loaded" else "showing previous session data"
+                    remoteStatus = "Read failed · " + if (remoteContacts.isEmpty()) "no directory loaded" else "showing last loaded contacts"
                 }
                 rebuildContactIndex()
                 if (screen == "keypad" && currentFocus is EditText) refreshKeypadSuggestions?.invoke()
