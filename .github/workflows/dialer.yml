@@ -1,0 +1,197 @@
+name: Android Dialer CI
+on:
+  pull_request:
+    paths:
+      - "dialer/**"
+      - "ci/**"
+      - ".github/workflows/dialer.yml"
+      - "LICENSE"
+      - "README.md"
+  push:
+    branches: [main]
+    paths:
+      - "dialer/**"
+      - "ci/**"
+      - ".github/workflows/dialer.yml"
+
+
+# Bound hosted-emulator cost: superseded revisions of a PR should not keep
+# running the same suite. Other pull requests and other product workflows
+# receive distinct groups and cannot cancel one another.
+concurrency:
+  group: goreecloud-android-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  dialer:
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@b843ebf9b913146b38da2eaa7aeddf76074ae1ad
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c
+        with:
+          gradle-version: '9.4.1'
+      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd
+        with:
+          packages: platform-tools
+      - name: Install Android 37.1 compile platform
+        run: sdkmanager --install "platforms;android-37.1" "build-tools;36.0.0"
+      - name: Verify all third-party GitHub Actions are commit-pinned
+        run: |
+          python3 - <<'PY'
+          from collections import Counter
+          from pathlib import Path
+          import re
+
+          text = Path(".github/workflows/dialer.yml").read_text()
+          uses = re.findall(r"^\s*(?:-\s*)?uses:\s*([^\s#]+)", text, re.MULTILINE)
+          approved = {
+              "actions/checkout": "3d3c42e5aac5ba805825da76410c181273ba90b1",
+              "actions/setup-java": "b843ebf9b913146b38da2eaa7aeddf76074ae1ad",
+              "gradle/actions/setup-gradle": "8da46b539cd8fe6ab27ca75128919a18d757604c",
+              "actions/upload-artifact": "cf430e030ddbb5b0abf93d22962f4752f3646cd9",
+              "ReactiveCircus/android-emulator-runner": "a421e43855164a8197daf9d8d40fe71c6996bb0d",
+              "android-actions/setup-android": "be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd",
+          }
+          expected = Counter({
+              "actions/checkout": 2,
+              "actions/setup-java": 2,
+              "gradle/actions/setup-gradle": 2,
+              "actions/upload-artifact": 2,
+              "ReactiveCircus/android-emulator-runner": 1,
+              "android-actions/setup-android": 2,
+          })
+          actual = Counter()
+          for value in uses:
+              if not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_./-]+@[0-9a-f]{40}", value):
+                  raise SystemExit("Unpinned GitHub Action: " + value)
+              name, sha = value.rsplit("@", 1)
+              if approved.get(name) != sha:
+                  raise SystemExit("Unreviewed action or revision: " + value)
+              actual[name] += 1
+          if actual != expected:
+              raise SystemExit(f"Action inventory changed: {actual}, expected {expected}")
+          print("All CI actions are pinned to reviewed immutable revisions.")
+          PY
+      - name: Source privacy and dialer role policy
+        run: |
+          python3 - <<'PY'
+          import xml.etree.ElementTree as ET
+          from pathlib import Path
+          root = Path("dialer/app/src/main")
+          ns = "{http://schemas.android.com/apk/res/android}"
+          manifest = ET.parse(root / "AndroidManifest.xml").getroot()
+          permissions = {e.get(ns + "name") for e in manifest.findall("uses-permission")}
+          assert "android.permission.INTERNET" not in permissions
+          assert "android.permission.READ_SMS" not in permissions
+          assert "android.permission.WRITE_CALL_LOG" not in permissions
+          app = manifest.find("application")
+          assert app is not None and app.get(ns + "allowBackup") == "false"
+          assert app.get(ns + "dataExtractionRules") == "@xml/data_extraction_rules"
+          assert app.get(ns + "fullBackupContent") == "@xml/backup_rules"
+          service = app.find("service")
+          assert service is not None
+          assert service.get(ns + "permission") == "android.permission.BIND_INCALL_SERVICE"
+          assert service.get(ns + "exported") == "true"
+          receiver = app.find("receiver")
+          assert receiver is not None and receiver.get(ns + "exported") == "false"
+          for name in ("backup_rules.xml", "data_extraction_rules.xml"):
+              doc = ET.parse(root / "res/xml" / name).getroot()
+              expected = {("root", "."), ("device_root", "."), ("external", ".")}
+              sections = [doc] if name == "backup_rules.xml" else list(doc)
+              for section in sections:
+                  found = {(e.get("domain"), e.get("path")) for e in section.findall("exclude")}
+                  assert expected <= found, name
+          print("Dialer permissions, role binding and transfer exclusions verified in source.")
+          PY
+      - name: Test read-only Android device preflight with synthetic ADB
+        run: |
+          bash -n dialer/ci/device-preflight.sh
+          bash -n dialer/ci/capture-emulator.sh
+          bash -n ci/emulator-only.sh
+          bash -n ci/test-emulator-only.sh
+          bash ci/test-emulator-only.sh
+          python3 -m unittest discover -s dialer/ci/tests -p 'test_*.py' -v
+      - name: Kotlin tests, APK build, Android lint
+        working-directory: dialer
+        run: gradle :gc-ui-compose:testDebugUnitTest :app:testDebugUnitTest :app:assembleDebug :app:lintDebug --no-daemon --stacktrace
+      - name: Verify packaged APK identity and permissions
+        run: |
+          set -euo pipefail
+          apk="dialer/app/build/outputs/apk/debug/app-debug.apk"
+          test -s "$apk"
+          aapt="$(find "${ANDROID_HOME}/build-tools" -maxdepth 2 -type f -name aapt | sort -V | tail -n 1)"
+          badging="$("$aapt" dump badging "$apk")"
+          permissions="$("$aapt" dump permissions "$apk")"
+          grep -Fq "package: name='com.goreecloud.dialer'" <<< "$badging"
+          if grep -Fq "android.permission.INTERNET" <<< "$permissions"; then
+            echo "Unexpected Internet permission" >&2
+            exit 1
+          fi
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: success()
+        with:
+          name: goreecloud-dialer-debug-apk
+          path: dialer/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 7
+          archive: true
+
+
+  emulator-smoke:
+    needs: dialer
+    runs-on: ubuntu-latest
+    timeout-minutes: 55
+    strategy:
+      fail-fast: false
+      matrix:
+        api: [26, 35, 36]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@b843ebf9b913146b38da2eaa7aeddf76074ae1ad
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c
+        with:
+          gradle-version: '9.4.1'
+      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd
+        with:
+          packages: platform-tools
+      - name: Install Android 37.1 compile platform
+        run: sdkmanager --install "platforms;android-37.1" "build-tools;36.0.0"
+      - name: Check emulator screenshot script syntax
+        run: bash -n dialer/ci/capture-emulator.sh
+      - name: Enable KVM on disposable CI runner
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Run Android ${{ matrix.api }} UI and privacy smoke checks
+        uses: ReactiveCircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
+        with:
+          api-level: ${{ matrix.api }}
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          script: |
+            gradle -p dialer :app:connectedDebugAndroidTest --no-daemon --stacktrace
+            bash dialer/ci/capture-emulator.sh ${{ matrix.api }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: goreecloud-dialer-android-${{ matrix.api }}-screens
+          path: dialer/build/emulator-screenshots/**/*.png
+          if-no-files-found: warn
+          retention-days: 7
