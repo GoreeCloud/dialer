@@ -1,0 +1,2 @@
+GoreeCloud Dialer launcher handset is adapted from Google Material Icons (filled phone), Apache License 2.0. Color, placement and Android vector syntax adapted. Upstream source: https://github.com/google/material-design-icons/blob/10ecc14790612ca8fd164e3f4ffe9c16fc50d5b7/src/communication/phone/materialicons/24px.svg
+See MATERIAL-ICONS-LICENSE.txt. No additional public license or trademark permission for the composite brand artwork is asserted.

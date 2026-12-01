@@ -83,3 +83,7 @@ When the Phone role is unavailable or not held, a user-confirmed ACTION_DIAL han
 ### 0.3.7-dev — private call presentation and audio control guards
 
 Incoming calls presented above the lock screen display a generic caller label, not a name, number, photo or initials; identity lookup requires an unlocked device and allowed Telecom presentation. Audio controls revalidate the current service and foreground call, current mute state and available route before acting. No automatic route change, new permission, or change to emergency routing. Physical lock-screen, Bluetooth and carrier acceptance remain pending.
+
+### Approved launcher provenance
+
+The founder-approved launcher is unchanged, with byte-identical central assets pinned at [brand-assets revision 8c99796](https://github.com/GoreeCloud/brand-assets/tree/8c9979683ec0a36766ca9784850730b70b49a266/products/dialer). `dialer/brand-pin.json` (or `brand-pin.json` in the Android project) records source checksums, and offline CI verifies the resources and upstream Material Icons license. The APK carries the Apache-2.0 license and adaptation notice in assets/licenses. No new graphic license or trademark permission is inferred.
