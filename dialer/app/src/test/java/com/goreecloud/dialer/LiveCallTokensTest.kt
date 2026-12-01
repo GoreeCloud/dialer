@@ -35,4 +35,19 @@ class LiveCallTokensTest {
         assertNull(calls.resolve(null))
         assertNull(calls.resolve(""))
     }
+    @Test fun delayedCallbacksCannotMatchReRegisteredCall() {
+        val calls = LiveCallTokens<Any>()
+        val call = Any()
+        val old = calls.register(call)
+        assertTrue(calls.isCurrent(call, old))
+        calls.clear()
+        assertFalse(calls.isCurrent(call, old))
+        val replacement = calls.register(call)
+        assertNotEquals(old, replacement)
+        assertFalse(calls.isCurrent(call, old))
+        assertTrue(calls.isCurrent(call, replacement))
+        assertNull(calls.resolve(old))
+        calls.remove(call)
+        assertFalse(calls.isCurrent(call, replacement))
+    }
 }

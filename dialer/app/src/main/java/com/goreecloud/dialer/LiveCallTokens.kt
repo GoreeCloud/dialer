@@ -23,6 +23,9 @@ internal class LiveCallTokens<T : Any> {
 
     fun token(call: T): String? = byCall[call]
 
+    /** A callback captured before removal/rebind cannot control a new registration. */
+    fun isCurrent(call: T, token: String): Boolean = byCall[call] == token
+
     fun resolve(token: String?): T? {
         if (token.isNullOrEmpty()) return null
         return byCall.entries.firstOrNull { it.value == token }?.key

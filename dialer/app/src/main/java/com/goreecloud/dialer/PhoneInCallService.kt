@@ -55,6 +55,7 @@ class PhoneInCallService : InCallService() {
 
     @android.annotation.TargetApi(34)
     fun selectEndpoint(endpoint: CallEndpoint, onFailure: () -> Unit) {
+        if (CallSession.service !== this) return
         if (endpoint !in availableEndpoints) {
             onFailure()
             return
@@ -62,10 +63,10 @@ class PhoneInCallService : InCallService() {
         requestCallEndpointChange(endpoint, mainExecutor,
             object : OutcomeReceiver<Void, CallEndpointException> {
                 override fun onResult(result: Void?) {
-                    CallSession.changed()
+                    if (CallSession.service === this@PhoneInCallService) CallSession.changed()
                 }
                 override fun onError(error: CallEndpointException) {
-                    onFailure()
+                    if (CallSession.service === this@PhoneInCallService) onFailure()
                 }
             })
     }
@@ -84,11 +85,11 @@ class PhoneInCallService : InCallService() {
 
     override fun onCallAdded(call: Call) {
         super.onCallAdded(call)
-        CallSession.add(call)
+        CallSession.add(this, call)
     }
 
     override fun onCallRemoved(call: Call) {
-        CallSession.remove(call)
+        CallSession.remove(this, call)
         super.onCallRemoved(call)
     }
 
@@ -99,6 +100,7 @@ class PhoneInCallService : InCallService() {
 
     override fun onBringToForeground(showDialpad: Boolean) {
         super.onBringToForeground(showDialpad)
+        if (CallSession.service !== this) return
         startActivity(Intent(this, DialerActivity::class.java)
             .putExtra(DialerActivity.EXTRA_CALL_SCREEN, true)
             .putExtra(DialerActivity.EXTRA_DTMF, showDialpad)
@@ -116,6 +118,7 @@ class PhoneInCallService : InCallService() {
     }
 
     fun refreshNotification() {
+        if (CallSession.service !== this) return
         val call = CallSession.foreground()
         if (call == null) {
             notifications.cancel(NOTIFICATION_ID)

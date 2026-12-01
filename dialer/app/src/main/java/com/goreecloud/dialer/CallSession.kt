@@ -3,22 +3,17 @@ package com.goreecloud.dialer
 import android.os.Handler
 import android.os.Looper
 import android.telecom.Call
+import java.util.IdentityHashMap
 
 /** Android Telecom owns the calls; this process only maintains live UI references. */
 object CallSession {
     private val handler = Handler(Looper.getMainLooper())
     private val calls = mutableListOf<Call>()
     private val tokens = LiveCallTokens<Call>()
+    private val callbacks = IdentityHashMap<Call, Call.Callback>()
     private val listeners = mutableSetOf<() -> Unit>()
     var service: PhoneInCallService? = null
         private set
-
-    private val callback = object : Call.Callback() {
-        override fun onStateChanged(call: Call, state: Int) = changed()
-        override fun onDetailsChanged(call: Call, details: Call.Details) = changed()
-        override fun onCallDestroyed(call: Call) = remove(call)
-        override fun onChildrenChanged(call: Call, children: MutableList<Call>?) = changed()
-    }
 
     fun bind(value: PhoneInCallService) {
         if (service === value) return
@@ -41,28 +36,40 @@ object CallSession {
         service = null
         clear()
     }
-    fun add(call: Call) {
+    fun add(owner: PhoneInCallService, call: Call) {
+        // A superseded service may still receive queued Telecom events.
+        if (service !== owner) return
         if (calls.none { it === call }) {
             calls.add(call)
-            tokens.register(call)
+            val token = tokens.register(call)
+            val callback = object : Call.Callback() {
+                private fun current() = service === owner && tokens.isCurrent(call, token)
+                override fun onStateChanged(call: Call, state: Int) { if (current()) changed() }
+                override fun onDetailsChanged(call: Call, details: Call.Details) { if (current()) changed() }
+                override fun onCallDestroyed(call: Call) { if (current()) remove(owner, call) }
+                override fun onChildrenChanged(call: Call, children: MutableList<Call>?) { if (current()) changed() }
+            }
+            callbacks[call] = callback
             call.registerCallback(callback, handler)
         }
         changed()
     }
-    fun remove(call: Call) {
+    fun remove(owner: PhoneInCallService, call: Call) {
+        if (service !== owner) return
         // onCallDestroyed and onCallRemoved can both report this same call.
-        // Only unregister and notify for its first actual removal.
         val index = calls.indexOfFirst { it === call }
         if (index < 0) return
         calls.removeAt(index)
-        call.unregisterCallback(callback)
         tokens.remove(call)
+        callbacks.remove(call)?.let { call.unregisterCallback(it) }
         changed()
     }
     private fun clear() {
-        calls.toList().forEach { it.unregisterCallback(callback) }
+        val previous = callbacks.entries.map { it.key to it.value }
         calls.clear()
         tokens.clear()
+        callbacks.clear()
+        previous.forEach { (call, callback) -> call.unregisterCallback(callback) }
         changed()
     }
 

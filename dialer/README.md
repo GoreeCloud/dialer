@@ -275,3 +275,7 @@ screening separation. Android default-role guidance uses only official
 settings intents. No new permissions or server. Runtime smoke coverage now
 checks call-button scroll placement and alignment and the Calling row.
 Visual and carrier acceptance remain pending.
+
+### 0.3.4-dev — Telecom lifecycle hardening
+
+Call registrations are owned by the current Android InCallService instance. Late service events and previously registered callbacks cannot remove or change a replacement session; stale audio-endpoint completions and notification refreshes are ignored. No new permissions or changes to Android emergency routing. Synthetic token regression and hosted checks are required; physical carrier and service-recreation acceptance remain open.

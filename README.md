@@ -67,3 +67,7 @@ All sources collapses unambiguous one-to-one Android/Radicale display links only
 
 ### 0.3.3-dev screenshot-led layout corrections
 The keypad and centered Call action now share one scroll flow. Real vertical gutters, compact settings navigation, grouped Calling actions, consistent row controls and screening dividers address screenshot-reported layout problems. Connected Radicale settings have a dedicated scrollable page with status, synchronization, address-book scope and confirmed disconnect. Android Phone role failure displays guidance and an App info shortcut; no role restriction is bypassed. The implementation is still a hybrid native View/Compose UI and requires visual and physical-phone acceptance.
+
+### 0.3.4-dev — Telecom lifecycle hardening
+
+Call registrations are owned by the current Android InCallService instance. Late service events and previously registered callbacks cannot remove or change a replacement session; stale audio-endpoint completions and notification refreshes are ignored. No new permissions or changes to Android emergency routing. Synthetic token regression and hosted checks are required; physical carrier and service-recreation acceptance remain open.
