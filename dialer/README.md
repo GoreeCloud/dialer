@@ -266,3 +266,12 @@ consolidates rows. Underlying contacts and source-specific views remain intact.
 The native Contacts launcher handoff sends no data or extras. No added permission,
 server or shared credential store. Shared Identity and profile routing remain
 unimplemented pending verified interoperability contracts.
+
+## Standalone 0.3.3-dev
+Screenshot-led corrections: keypad and call action in one scroll flow,
+centered call label, actual gutters, grouped calling rows, compact settings
+back navigation, dedicated Radicale settings with origin-aware Back, and
+screening separation. Android default-role guidance uses only official
+settings intents. No new permissions or server. Runtime smoke coverage now
+checks call-button scroll placement and alignment and the Calling row.
+Visual and carrier acceptance remain pending.
