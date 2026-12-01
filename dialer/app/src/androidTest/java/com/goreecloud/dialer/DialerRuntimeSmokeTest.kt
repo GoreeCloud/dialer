@@ -100,13 +100,14 @@ class DialerRuntimeSmokeTest {
         }
     }
 
-    @Test fun installedPackageHasNoNetworkOrUnnecessaryCallLogWritePermission() {
+    @Test fun installedPackageAllowsRadicaleNetworkButNoUnnecessaryWritePermission() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val packageInfo = context.packageManager.getPackageInfo(
             context.packageName, PackageManager.GET_PERMISSIONS
         )
         val requested = packageInfo.requestedPermissions?.toList().orEmpty()
-        assertFalse(requested.contains(Manifest.permission.INTERNET))
+        assertTrue(requested.contains(Manifest.permission.INTERNET))
+        assertFalse(requested.contains(Manifest.permission.WRITE_CONTACTS))
         assertFalse(requested.contains(Manifest.permission.WRITE_CALL_LOG))
         assertFalse(requested.contains(Manifest.permission.READ_SMS))
     }

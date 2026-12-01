@@ -28,7 +28,7 @@ internal fun DialerPrivacyPanel() {
         ) {
             Text("Privacy and safety", style = MaterialTheme.typography.titleMedium)
             Text(
-                "No Internet permission, contact uploads, recording, AI screening or tracking. Optional call screening and speed dial store only numbers you select on this device. Optional phone state access lists enabled SIM accounts and carrier voicemail numbers without storing identifiers. " +
+                "Optional read-only HTTPS Radicale contacts. No contact uploads, recording, AI screening or tracking. Radicale credentials and contacts are session-only. Optional call screening and speed dial store only numbers you select on this device. Optional phone state access lists enabled SIM accounts and carrier voicemail numbers without storing identifiers. " +
                     "The platform controls SIM, emergency routing and call audio. " +
                     "Use a secondary test phone until real call and emergency-routing review is complete.",
                 style = MaterialTheme.typography.bodyMedium,

@@ -91,11 +91,13 @@ jobs:
           ns = "{http://schemas.android.com/apk/res/android}"
           manifest = ET.parse(root / "AndroidManifest.xml").getroot()
           permissions = {e.get(ns + "name") for e in manifest.findall("uses-permission")}
-          assert "android.permission.INTERNET" not in permissions
+          assert "android.permission.INTERNET" in permissions
           assert "android.permission.READ_SMS" not in permissions
           assert "android.permission.WRITE_CALL_LOG" not in permissions
           app = manifest.find("application")
           assert app is not None and app.get(ns + "allowBackup") == "false"
+          assert app.get(ns + "usesCleartextTraffic") == "false"
+          assert "android.permission.WRITE_CONTACTS" not in permissions
           assert app.get(ns + "dataExtractionRules") == "@xml/data_extraction_rules"
           assert app.get(ns + "fullBackupContent") == "@xml/backup_rules"
           service = app.find("service")
@@ -140,8 +142,9 @@ jobs:
           badging="$("$aapt" dump badging "$apk")"
           permissions="$("$aapt" dump permissions "$apk")"
           grep -Fq "package: name='com.goreecloud.dialer'" <<< "$badging"
-          if grep -Fq "android.permission.INTERNET" <<< "$permissions"; then
-            echo "Unexpected Internet permission" >&2
+          grep -Fq "android.permission.INTERNET" <<< "$permissions"
+          if grep -Eq "android.permission.(WRITE_CONTACTS|WRITE_CALL_LOG|READ_SMS|RECORD_AUDIO)" <<< "$permissions"; then
+            echo "Unexpected sensitive permission" >&2
             exit 1
           fi
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
