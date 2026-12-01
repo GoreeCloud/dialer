@@ -64,8 +64,17 @@ class DialerRuntimeSmokeTest {
             composeRule.onNodeWithText("Settings").performClick()
             scenario.onActivity {
                 assertTrue(textExists(it.window.decorView, "Phone app"))
-                button(it.window.decorView, "Manage Android app permissions")
+                val calling = descendants(it.window.decorView).first { view ->
+                    view.contentDescription?.toString() == "Calling, Speed dial, SIM and voicemail"
+                }
+                calling.performClick()
                 button(it.window.decorView, "Carrier voicemail")
+                button(it.window.decorView, "‹  Settings").performClick()
+                val permissions = descendants(it.window.decorView).first { view ->
+                    view.contentDescription?.toString() == "Permissions, Contacts, call history, notifications"
+                }
+                permissions.performClick()
+                button(it.window.decorView, "Manage Android app permissions")
             }
             composeRule.onNodeWithText("Keypad").performClick()
             scenario.onActivity { assertTrue(textExists(it.window.decorView, "Call a number")) }

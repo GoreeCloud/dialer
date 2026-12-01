@@ -170,3 +170,21 @@ Platform references:
 - https://developer.android.com/reference/android/telecom/TelecomManager
 - https://developer.android.com/reference/android/telephony/TelephonyManager
 - https://developer.android.com/reference/android/telecom/CallScreeningService.CallResponse.Builder
+
+## Standalone 0.2.5-dev — screenshot-led interface refresh
+
+The founder's device screenshots exposed excessive repeated headers, inflated
+cards, crowded full-width secondary buttons, underlined input fields and a
+long settings page. The refreshed native UI uses the existing Lagoon role
+tokens, a smaller page-specific header, flat ripple controls, filled inputs,
+compact contact and recent-call rows, row-specific call and overflow actions,
+an optional statistics panel, a compact filter selector, and four settings
+sections. The Compose keypad and existing shared navigation remain; the SIM
+selector now sits beside Call. Privacy/role and Telecom actions retain their
+existing handlers. Android-owned role consent dialogs are not restyled.
+
+No personal screenshot content is added to the repository. No generated
+images, new permissions, remote lookups or server deployment are involved.
+Visual and interaction acceptance on a physical phone remains required.
+
+Consecutive visible exact-number calls of the same type and local calendar day are grouped; the overflow menu exposes the individual records. Withheld callers are never grouped. Settings subpages support Android Back.

@@ -2,6 +2,7 @@ package com.goreecloud.dialer
 
 import android.Manifest
 import androidx.activity.ComponentActivity
+import androidx.activity.OnBackPressedCallback
 import android.app.AlertDialog
 import android.app.role.RoleManager
 import android.content.Intent
@@ -9,6 +10,9 @@ import android.content.ContentUris
 import android.content.pm.PackageManager
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.RippleDrawable
+import android.content.res.ColorStateList
+import android.widget.PopupMenu
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -49,6 +53,8 @@ import com.goreecloud.ui.material3.GoreeAccent
 class DialerActivity : ComponentActivity() {
     private lateinit var root: LinearLayout
     private var screen = "keypad"
+    private var settingsSection = ""
+    private var showCallOverview = false
     private var enteredNumber = ""
     private var contactFilter = ""
     private var favoritesOnly = false
@@ -98,6 +104,8 @@ class DialerActivity : ComponentActivity() {
             screen = savedInstanceState.getString(STATE_SCREEN, "keypad")
                 .takeIf { it in listOf("keypad", "recents", "contacts", "settings", "call") }
                 ?: "keypad"
+            settingsSection = savedInstanceState.getString("settings_section", "").takeIf { it in listOf("phone", "screening", "permissions", "privacy") } ?: ""
+            showCallOverview = savedInstanceState.getBoolean("call_overview", false)
             enteredNumber = savedInstanceState.getString(STATE_DRAFT, "")
             recentSearch = savedInstanceState.getString(STATE_RECENT_SEARCH, "")
             recentFilter = savedInstanceState.getString(STATE_RECENT_FILTER, "All")
@@ -128,6 +136,17 @@ class DialerActivity : ComponentActivity() {
             }
         }
         setContentView(root)
+        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                if (screen == "settings" && settingsSection.isNotEmpty()) {
+                    settingsSection = ""
+                    render()
+                } else {
+                    isEnabled = false
+                    try { onBackPressedDispatcher.onBackPressed() } finally { isEnabled = true }
+                }
+            }
+        })
         render()
     }
 
@@ -135,6 +154,8 @@ class DialerActivity : ComponentActivity() {
         // Android-managed Activity state only; not SharedPreferences, backup,
         // analytics or network. Restore partial keypad edits across rotation.
         outState.putString(STATE_SCREEN, screen)
+        outState.putString("settings_section", settingsSection)
+        outState.putBoolean("call_overview", showCallOverview)
         outState.putString(STATE_DRAFT, enteredNumber)
         outState.putString(STATE_RECENT_SEARCH, recentSearch)
         outState.putString(STATE_RECENT_FILTER, recentFilter)
@@ -254,14 +275,17 @@ class DialerActivity : ComponentActivity() {
         refreshRecentIdentities = null
         root.removeAllViews()
         val largeText = resources.configuration.fontScale >= 1.3f
-        val header = column(if (largeText) 12 else 20).apply {
-            setPadding(dp(22), dp(if (largeText) 9 else 20), dp(22),
-                dp(if (largeText) 8 else 14))
+        val header = column(0).apply { setPadding(dp(20), dp(8), dp(20), dp(10)) }
+        val heading = when (screen) {
+            "recents" -> "Recents"
+            "contacts" -> "Contacts"
+            "settings" -> "Settings"
+            "call" -> "Phone call"
+            else -> "Dialer"
         }
-        header.addView(label("GoreeCloud", 13f, R.color.text_soft, true))
-        header.addView(label(if (screen == "call") "On your call" else "Dialer",
-            if (largeText) 27f else 32f, R.color.text_main, true))
-        header.addView(label("Private by default · Android calling", 13f, R.color.text_soft))
+        header.addView(label("GoreeCloud", 11f, R.color.brand, true))
+        header.addView(label(heading, if (largeText) 22f else 26f, R.color.text_main, true))
+        if (screen == "keypad") header.addView(label("Private by default · Android calling", 11f, R.color.text_soft))
         if (CallSession.foreground() != null && screen != "call") {
             header.addView(action("Return to active call", R.color.surface_tonal, R.color.text_main) {
                 screen = "call"; render()
@@ -274,7 +298,7 @@ class DialerActivity : ComponentActivity() {
             isVerticalScrollBarEnabled = false
         }
         val body = column(20).apply {
-            setPadding(dp(22), dp(2), dp(22), dp(18))
+            setPadding(dp(16), dp(2), dp(16), dp(12))
         }
         scroller.addView(body)
         root.addView(scroller, LinearLayout.LayoutParams(-1, 0, 1f))
@@ -297,15 +321,16 @@ class DialerActivity : ComponentActivity() {
         // height as Android fontScale grows so screen readers and large-font
         // users are not served a visibly clipped keypad.
         val scale = resources.configuration.fontScale.coerceIn(1f, 3f)
-        val inputHeight = dp(maxOf(70, (70f * scale).toInt()))
-        body.addView(label("Call a number", 17f, R.color.text_main, true))
+        val inputHeight = dp(maxOf(64, (60f * scale).toInt()))
+        body.addView(label("Call a number", 13f, R.color.text_soft, true))
         val numberEdit = EditText(this).apply {
             inputType = android.text.InputType.TYPE_CLASS_PHONE
             imeOptions = EditorInfo.IME_ACTION_GO
             setSingleLine(true)
-            textSize = 26f
+            textSize = 24f
+            styleEditor(this)
             setTextColor(color(R.color.text_main))
-            hint = if (resources.configuration.fontScale >= 1.3f) "Phone number" else "Enter phone number"
+            hint = "Phone number"
             contentDescription = "Phone number"
             setText(enteredNumber)
             setSelection(text.length)
@@ -321,11 +346,12 @@ class DialerActivity : ComponentActivity() {
             contentDescription = "Delete previous digit. Long press to clear number"
             setOnLongClickListener { numberEdit.text.clear(); true }
         }
-        numberRow.addView(delete, LinearLayout.LayoutParams(dp(70), inputHeight))
+        numberRow.addView(delete, LinearLayout.LayoutParams(dp(52), inputHeight).apply { marginStart = dp(6) })
         body.addView(numberRow)
-        val suggestions = column(7)
+        val suggestions = column(0)
         fun updateMatches() {
             suggestions.removeAllViews()
+            suggestions.visibility = View.GONE
             if (enteredNumber.filter { it.isDigit() }.length < 2) return
             if (!allowed(Manifest.permission.READ_CONTACTS)) return
             val saved = favorites.all()
@@ -334,6 +360,7 @@ class DialerActivity : ComponentActivity() {
                 .filter { PhoneMatcher.matches(enteredNumber, it.name, it.number) }
                 .sortedByDescending { it.id.toString() in saved }
                 .take(3).toList()
+            suggestions.visibility = if (found.isEmpty()) View.GONE else View.VISIBLE
             found.forEach { contact ->
                 suggestions.addView(action("${contact.name} · ${contact.number}", R.color.surface_tonal, R.color.text_main) {
                     enteredNumber = contact.number
@@ -374,9 +401,8 @@ class DialerActivity : ComponentActivity() {
         body.addView(keypad, LinearLayout.LayoutParams(-1, -2))
         body.addView(twoActions("Speed dial" to { showSpeedDial() },
             "Voicemail" to { showVoicemail() }))
-        body.addView(action("Call using SIM", R.color.surface_tonal, R.color.text_main) { chooseSimForCall() })
-        body.addView(label("Android handles emergency routing through the system Phone app.",
-            13f, R.color.text_soft).apply { topMargin(12) })
+        body.addView(label("Emergency routing is managed by Android.", 11f, R.color.text_soft))
+
     }
 
     private fun renderCall(body: LinearLayout) {
@@ -584,7 +610,7 @@ class DialerActivity : ComponentActivity() {
     }
 
     private fun renderRecents(body: LinearLayout) {
-        body.addView(label("Recent calls", 21f, R.color.text_main, true))
+
         if (!allowed(Manifest.permission.READ_CALL_LOG)) {
             permissionCard(body, "Call history is only read with your permission.", Manifest.permission.READ_CALL_LOG, 202)
             return
@@ -603,6 +629,14 @@ class DialerActivity : ComponentActivity() {
         }
 
         if (!recentsFailed) {
+            val overviewButton = action(if (showCallOverview) "Hide call overview" else "Call overview · ${calls.size} records",
+                R.color.surface_tonal, R.color.text_main) {
+                showCallOverview = !showCallOverview
+                render()
+            }
+            body.addView(overviewButton)
+        }
+        if (!recentsFailed && showCallOverview) {
             val summary = ComposeView(this).apply {
                 setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnDetachedFromWindow)
                 setContent {
@@ -616,30 +650,16 @@ class DialerActivity : ComponentActivity() {
         }
         if (allowed(Manifest.permission.READ_CONTACTS)) queryContacts()
         val options = listOf("All", "Missed", "Incoming", "Outgoing", "Declined", "Blocked")
-        val filterStrip = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        options.forEach { option ->
-            val active = recentFilter == option
-            val chip = action(option, if (active) R.color.brand else R.color.surface_tonal,
-                if (active) R.color.on_brand else R.color.text_main) {
-                recentFilter = option
-                render()
-            }.apply {
-                textSize = 13f
-                minHeight = dp(48)
-                contentDescription = "$option call filter" + if (active) ", selected" else ""
-            }
-            val params = LinearLayout.LayoutParams(dp(98), dp(50)).apply {
-                marginEnd = dp(5)
-            }
-            filterStrip.addView(chip, params)
+        val filter = action("Filter: $recentFilter", R.color.surface_tonal, R.color.text_main) {
+            AlertDialog.Builder(this).setTitle("Filter calls")
+                .setSingleChoiceItems(options.toTypedArray(), options.indexOf(recentFilter)) { dialog, index ->
+                    recentFilter = options[index]; dialog.dismiss(); render()
+                }.setNegativeButton("Cancel", null).show()
         }
-        body.addView(HorizontalScrollView(this).apply {
-            isHorizontalScrollBarEnabled = false
-            addView(filterStrip)
-        })
-
+        body.addView(filter)
         val search = EditText(this).apply {
-            hint = "Find a name or number"
+            styleEditor(this)
+            hint = "Search calls"
             contentDescription = "Search recent calls"
             inputType = android.text.InputType.TYPE_CLASS_TEXT
             setSingleLine(true)
@@ -676,7 +696,15 @@ class DialerActivity : ComponentActivity() {
             if (filtered.isEmpty()) {
                 results.addView(label("No matching recent calls.", 15f, R.color.text_soft))
             }
-            filtered.forEach { entry ->
+            val grouped = RecentGrouping.group(filtered) { entry ->
+                SpeedDialPolicy.number(entry.visibleNumber())?.let { number ->
+                    val day = java.time.Instant.ofEpochMilli(entry.whenMs)
+                        .atZone(java.time.ZoneId.systemDefault()).toLocalDate().toString()
+                    RecentGrouping.Key(number, entry.type, day)
+                }
+            }
+            grouped.forEach { group ->
+                val entry = group.first()
                 val kind = when (entry.type) {
                     CallLog.Calls.MISSED_TYPE -> "Missed"
                     CallLog.Calls.OUTGOING_TYPE -> "Outgoing"
@@ -685,25 +713,32 @@ class DialerActivity : ComponentActivity() {
                     CallLog.Calls.BLOCKED_TYPE -> "Blocked"
                     else -> "Call"
                 }
-                val number = entry.visibleNumber().ifBlank { "Private or unknown" }
-                val card = column(8).apply { background = rounded(R.color.surface, 18) }
-                val name = localCallerName(entry.visibleNumber())
-                card.addView(label(name ?: number, 17f, R.color.text_main, true))
-                if (name != null) card.addView(label(number, 14f, R.color.text_soft))
-                card.addView(label("$kind · ${DateUtils.getRelativeTimeSpanString(entry.whenMs)} · ${entry.seconds}s",
-                    13f, R.color.text_soft))
-                if (entry.visibleNumber().isNotBlank()) {
-                    card.addView(twoActions("Call" to {
-                        enteredNumber = entry.number
-                        placeCall()
-                    }, "Message" to { openSms(entry.number) }))
+                val visible = entry.visibleNumber()
+                val number = visible.ifBlank { "Private or unknown" }
+                val name = localCallerName(visible)
+                val duration = if (entry.seconds > 0) DateUtils.formatElapsedTime(entry.seconds) else "Not connected"
+                val count = if (group.size > 1) " · ${group.size} calls" else ""
+                val subtitle = listOfNotNull(name?.let { number }, "$kind$count · ${DateUtils.getRelativeTimeSpanString(entry.whenMs)} · $duration").joinToString("\n")
+                val choices = mutableListOf<Pair<String, () -> Unit>>()
+                if (group.size > 1) choices.add("View ${group.size} call records" to {
+                    AlertDialog.Builder(this).setTitle("Call records")
+                        .setItems(group.map { record ->
+                            val time = java.text.DateFormat.getDateTimeInstance().format(java.util.Date(record.whenMs))
+                            val elapsed = if (record.seconds > 0) DateUtils.formatElapsedTime(record.seconds) else "Not connected"
+                            "$time · $elapsed"
+                        }.toTypedArray(), null).setPositiveButton("Close", null).show()
+                })
+                if (visible.isNotBlank()) {
+                    choices.add("Message" to { openSms(visible) })
+                    choices.add("Add to contacts" to { createContact(visible) })
                 }
-                if (entry.visibleNumber().isNotBlank()) {
-                    card.addView(action("Add to contacts", R.color.surface_tonal, R.color.text_main) {
-                        createContact(entry.number)
-                    })
-                }
-                results.addView(card)
+                results.addView(personRow(name ?: number, subtitle, name?.let(::initials) ?: when (entry.type) {
+                    CallLog.Calls.MISSED_TYPE -> "↙"
+                    CallLog.Calls.OUTGOING_TYPE -> "↗"
+                    else -> "↙"
+                }, if (entry.type == CallLog.Calls.MISSED_TYPE) R.color.negative else R.color.brand,
+                    if (visible.isNotBlank()) ({ enteredNumber = visible; placeCall() }) else null, choices))
+                results.addView(separator())
             }
         }
         search.addTextChangedListener(object : TextWatcher {
@@ -719,8 +754,7 @@ class DialerActivity : ComponentActivity() {
     }
 
     private fun renderContacts(body: LinearLayout) {
-        body.addView(label("Contacts", 21f, R.color.text_main, true))
-        body.addView(action("Create contact", R.color.surface_tonal, R.color.text_main) {
+        body.addView(action("+  Create contact", R.color.brand, R.color.on_brand) {
             createContact(null)
         })
         if (!allowed(Manifest.permission.READ_CONTACTS)) {
@@ -755,9 +789,10 @@ class DialerActivity : ComponentActivity() {
             filterRow.addView(chip, LinearLayout.LayoutParams(0, dp(56), 1f))
         }
         body.addView(filterRow)
-        body.addView(label("Favorites are saved only on this device.", 13f, R.color.text_soft))
+
         val search = EditText(this).apply {
-            hint = "Search contacts by name or number"
+            styleEditor(this)
+            hint = "Search contacts"
             contentDescription = "Search contacts"
             inputType = android.text.InputType.TYPE_CLASS_TEXT
             setSingleLine(true)
@@ -785,26 +820,15 @@ class DialerActivity : ComponentActivity() {
                     else "No matching phone contacts.", 15f, R.color.text_soft))
             }
             found.forEach { entry ->
-                val card = column(8).apply { background = rounded(R.color.surface, 18) }
-                card.addView(label(entry.name, 18f, R.color.text_main, true))
-                card.addView(label(entry.number, 14f, R.color.text_soft))
-                card.addView(twoActions("Call" to {
-                    enteredNumber = entry.number
-                    placeCall()
-                }, "Message" to { openSms(entry.number) }))
-                card.addView(action("View contact details", R.color.surface_tonal, R.color.text_main) {
-                    viewContact(entry.id)
-                }.apply { contentDescription = "View Android contact details for " + entry.name })
                 val selected = entry.id.toString() in saved
-                card.addView(action(if (selected) "Remove favorite" else "Add favorite",
-                    R.color.surface_tonal, R.color.text_main) {
-                    favorites.toggle(entry.id)
-                    fillResults()
-                }.apply {
-                    contentDescription = (if (selected) "Remove " else "Add ") +
-                        entry.name + (if (selected) " from favorites" else " to favorites")
-                })
-                results.addView(card)
+                val options = listOf(
+                    "Message" to { openSms(entry.number) },
+                    "View contact details" to { viewContact(entry.id) },
+                    (if (selected) "Remove favorite" else "Add favorite") to { favorites.toggle(entry.id); fillResults() }
+                )
+                results.addView(personRow(entry.name, entry.number + if (selected) " · Favorite" else "",
+                    initials(entry.name), R.color.brand, { enteredNumber = entry.number; placeCall() }, options))
+                results.addView(separator())
             }
             if (term.isEmpty() && all.size > 70)
                 results.addView(label("Showing 70 contacts. Search to find more.", 13f, R.color.text_soft))
@@ -821,7 +845,31 @@ class DialerActivity : ComponentActivity() {
     }
 
     private fun renderSettings(body: LinearLayout) {
-        body.addView(label("Phone app", 21f, R.color.text_main, true))
+        if (settingsSection.isEmpty()) {
+            val status = if (isDefaultPhone()) "Default Phone app active" else "Default Phone app not selected"
+            val info = column(14).apply { background = rounded(R.color.surface, 18) }
+            info.addView(label("Phone app", 17f, R.color.text_main, true))
+            info.addView(label(status, 13f, R.color.text_soft))
+            if (!isDefaultPhone() && supportsPhoneRole()) info.addView(action("Make default Phone app", R.color.brand, R.color.on_brand) { requestPhoneRole() })
+            body.addView(info)
+            val categories = column(8).apply { background = rounded(R.color.surface, 18) }
+            categories.addView(settingsRow("Calling", "Speed dial, SIM and voicemail") { settingsSection = "phone"; render() })
+            categories.addView(separator())
+            categories.addView(settingsRow("Caller ID & screening", if (screening.enabled()) "Local screening enabled" else "Local screening disabled") { settingsSection = "screening"; render() })
+            categories.addView(separator())
+            categories.addView(settingsRow("Permissions", "Contacts, call history, notifications") { settingsSection = "permissions"; render() })
+            categories.addView(separator())
+            categories.addView(settingsRow("Privacy & data", "Local data and safety controls") { settingsSection = "privacy"; render() })
+            body.addView(categories.apply { topMargin(8) })
+            return
+        }
+        body.addView(action("‹  Settings", R.color.surface_tonal, R.color.text_main) { settingsSection = ""; render() })
+        when (settingsSection) {
+            "screening" -> { renderScreeningSettings(body); return }
+            "permissions" -> { renderPermissionSettings(body); return }
+            "privacy" -> { renderPrivacySettings(body); return }
+        }
+        body.addView(label("Calling", 21f, R.color.text_main, true))
         val available = supportsPhoneRole()
         val active = isDefaultPhone()
         val status = column(16).apply { background = rounded(R.color.surface, 20) }
@@ -847,9 +895,27 @@ class DialerActivity : ComponentActivity() {
         body.addView(action("Manage speed dial", R.color.surface_tonal, R.color.text_main) { showSpeedDial() })
         body.addView(action("Carrier voicemail", R.color.surface_tonal, R.color.text_main) { showVoicemail() })
         permissionCard(body, "Phone state • optional SIM choice and carrier voicemail number", Manifest.permission.READ_PHONE_STATE, 205)
-        renderScreeningSettings(body)
-        body.addView(label("Optional local permissions", 20f, R.color.text_main, true).apply { topMargin(15) })
+    }
+
+    private fun renderPermissionSettings(body: LinearLayout) {
+        body.addView(label("Optional local permissions", 20f, R.color.text_main, true))
         permissionCard(body, "Contacts • offline T9 search and contact dialing", Manifest.permission.READ_CONTACTS, 201)
+        body.addView(action("Manage Android app permissions", R.color.surface_tonal, R.color.text_main) {
+            try {
+                startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                    Uri.fromParts("package", packageName, null)))
+            } catch (_: Exception) {
+                showError("Android app settings could not be opened.")
+            }
+        })
+        permissionCard(body, "Call history • device recents", Manifest.permission.READ_CALL_LOG, 202)
+        if (Build.VERSION.SDK_INT >= 33) {
+            permissionCard(body, "Notifications • incoming and ongoing call controls", Manifest.permission.POST_NOTIFICATIONS, 203)
+        }
+    }
+
+    private fun renderPrivacySettings(body: LinearLayout) {
+        body.addView(label("Privacy & data", 20f, R.color.text_main, true))
         val savedFavorites = favorites.all().size
         body.addView(action("Clear local favorites ($savedFavorites)",
             R.color.surface_tonal, R.color.text_main) {
@@ -863,18 +929,6 @@ class DialerActivity : ComponentActivity() {
                 .setNegativeButton("Cancel", null)
                 .show()
         }.apply { isEnabled = savedFavorites > 0 })
-        body.addView(action("Manage Android app permissions", R.color.surface_tonal, R.color.text_main) {
-            try {
-                startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                    Uri.fromParts("package", packageName, null)))
-            } catch (_: Exception) {
-                showError("Android app settings could not be opened.")
-            }
-        })
-        permissionCard(body, "Call history • device recents", Manifest.permission.READ_CALL_LOG, 202)
-        if (Build.VERSION.SDK_INT >= 33) {
-            permissionCard(body, "Notifications • incoming and ongoing call controls", Manifest.permission.POST_NOTIFICATIONS, 203)
-        }
         body.addView(action("Clear Dialer local data", R.color.surface_tonal, R.color.text_main) {
             AlertDialog.Builder(this)
                 .setTitle("Clear Dialer data on this device?")
@@ -992,8 +1046,7 @@ class DialerActivity : ComponentActivity() {
         val held = available && roles?.isRoleHeld(RoleManager.ROLE_CALL_SCREENING) == true
         card.addView(label("Local screening rules", 17f, R.color.text_main, true))
         card.addView(label(
-            "Only exact numbers you add are eligible. Allowlisted numbers override silence and block rules. " +
-                "Hard blocking is separately opt-in; Android retains call history. Unknown and emergency-flagged calls are allowed. No online lookup.", 14f, R.color.text_soft))
+            "Exact numbers only. Allowlist takes priority. Unknown and emergency-flagged calls are allowed. No online lookup.", 14f, R.color.text_soft))
         card.addView(label(when {
             !available -> "Screening role unavailable"
             !held -> "Inactive · choose Android screening app"
@@ -1179,13 +1232,16 @@ class DialerActivity : ComponentActivity() {
     /** Primary action stays reachable even when the keypad body must scroll. */
     private fun addCallBar() {
         val scale = resources.configuration.fontScale.coerceIn(1f, 3f)
-        val height = dp(maxOf(64, (64f * scale).toInt()))
+        val height = dp(maxOf(56, (52f * scale).toInt()))
         val bar = LinearLayout(this).apply {
             setPadding(dp(22), dp(4), dp(22), dp(4))
         }
         val call = action("Call", R.color.positive, R.color.on_positive) { placeCall() }
         call.contentDescription = "Place phone call"
-        bar.addView(call, LinearLayout.LayoutParams(-1, height))
+        bar.addView(call, LinearLayout.LayoutParams(0, height, 1f))
+        val sim = action("SIM", R.color.surface_tonal, R.color.text_main) { chooseSimForCall() }
+        sim.contentDescription = "Call using SIM"
+        bar.addView(sim, LinearLayout.LayoutParams(dp(if (scale >= 1.3f) 84 else 64), height).apply { marginStart = dp(8) })
         root.addView(bar)
     }
 
@@ -1197,7 +1253,7 @@ class DialerActivity : ComponentActivity() {
                 setContent {
                     GoreeCloudExpressiveTheme(accent = GoreeAccent.Lagoon,
                         dynamicWallpaperColors = false, reduceMotion = !ValueAnimator.areAnimatorsEnabled()) {
-                        DialerNavigation(screen) { destination -> screen = destination; render() }
+                        DialerNavigation(screen) { destination -> settingsSection = ""; screen = destination; render() }
                     }
                 }
             }
@@ -1228,7 +1284,7 @@ class DialerActivity : ComponentActivity() {
             }
             val btn = action(visibleName, if (selected) R.color.brand else R.color.surface_tonal,
                 if (selected) R.color.on_brand else R.color.text_main) {
-                screen = id; render()
+                settingsSection = ""; screen = id; render()
             }
             btn.textSize = 13f
             btn.isSelected = selected
@@ -1247,11 +1303,10 @@ class DialerActivity : ComponentActivity() {
     private fun permissionCard(body: LinearLayout, description: String, permission: String, code: Int) {
         val container = column(12).apply { background = rounded(R.color.surface, 18) }
         container.addView(label(description, 14f, R.color.text_soft))
-        container.addView(action(if (allowed(permission)) "Allowed" else "Allow access",
-            if (allowed(permission)) R.color.surface_tonal else R.color.brand,
-            if (allowed(permission)) R.color.text_main else R.color.on_brand) {
+        if (allowed(permission)) container.addView(label("Allowed", 13f, R.color.positive, true))
+        else container.addView(action("Allow access", R.color.brand, R.color.on_brand) {
             if (!allowed(permission)) requestPermissions(arrayOf(permission), code)
-        }.apply { isEnabled = !allowed(permission) })
+        })
         body.addView(container)
     }
 
@@ -1531,11 +1586,100 @@ class DialerActivity : ComponentActivity() {
         Button(this).apply {
             text = value
             isAllCaps = false
-            textSize = 16f
+            textSize = 14f
             setTextColor(color(foregroundColor))
-            background = rounded(backgroundColor, 18)
-            minHeight = dp(54)
-            setPadding(dp(10), dp(7), dp(10), dp(7))
+            stateListAnimator = null
+            elevation = 0f
+            background = RippleDrawable(ColorStateList.valueOf(color(foregroundColor) and 0x00FFFFFF or 0x22000000), rounded(backgroundColor, 14), null)
+            minHeight = dp(48)
+            minimumHeight = dp(48)
+            setPadding(dp(10), dp(6), dp(10), dp(6))
+            setOnClickListener { onClick() }
+        }
+
+    private fun styleEditor(edit: EditText) {
+        edit.background = android.graphics.drawable.StateListDrawable().apply {
+            addState(intArrayOf(android.R.attr.state_focused), rounded(R.color.surface_tonal, 16).apply {
+                setStroke(dp(2), color(R.color.brand))
+            })
+            addState(intArrayOf(), rounded(R.color.surface_tonal, 16))
+        }
+        edit.setPadding(dp(14), dp(10), dp(14), dp(10))
+        edit.minHeight = dp(48)
+        edit.setHintTextColor(color(R.color.text_soft))
+    }
+
+    private fun initials(name: String): String =
+        name.trim().split(Regex("\\s+")).filter { it.isNotBlank() }.take(2)
+            .mapNotNull { it.firstOrNull()?.uppercaseChar() }.joinToString("").ifBlank { "?" }
+
+    private fun separator() = View(this).apply {
+        setBackgroundColor(color(R.color.outline))
+        layoutParams = LinearLayout.LayoutParams(-1, dp(1)).apply { marginStart = dp(12); marginEnd = dp(12) }
+    }
+
+    private fun personRow(title: String, subtitle: String, avatar: String, accent: Int,
+        onCall: (() -> Unit)?, options: List<Pair<String, () -> Unit>>): LinearLayout {
+        return LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(4), dp(8), dp(4), dp(8))
+            minimumHeight = dp(72)
+            val badge = label(avatar, 15f, accent, true).apply {
+                background = rounded(R.color.surface_tonal, 24)
+                gravity = Gravity.CENTER
+                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            }
+            addView(badge, LinearLayout.LayoutParams(dp(42), dp(42)))
+            val identity = column(0).apply {
+                addView(label(title, 16f, R.color.text_main, true))
+                addView(label(subtitle, 12f, R.color.text_soft))
+            }
+            addView(identity, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(10); marginEnd = dp(4) })
+            if (onCall != null) {
+                val call = iconAction(R.drawable.ic_phone, "Call $title", onCall)
+                addView(call, LinearLayout.LayoutParams(dp(48), dp(48)))
+            }
+            if (options.isNotEmpty()) {
+                val more = action("⋮", R.color.surface_tonal, R.color.text_main) {}.apply {
+                    textSize = 22f
+                    contentDescription = "More actions for $title"
+                    setOnClickListener { anchor ->
+                        PopupMenu(this@DialerActivity, anchor).apply {
+                            options.forEachIndexed { index, item -> menu.add(0, index, index, item.first) }
+                            setOnMenuItemClickListener { item -> options.getOrNull(item.itemId)?.second?.invoke(); true }
+                        }.show()
+                    }
+                }
+                addView(more, LinearLayout.LayoutParams(dp(48), dp(48)).apply { marginStart = dp(4) })
+            }
+        }
+    }
+
+    private fun iconAction(icon: Int, description: String, onClick: () -> Unit) =
+        android.widget.ImageButton(this).apply {
+            setImageResource(icon)
+            imageTintList = ColorStateList.valueOf(color(R.color.brand))
+            background = RippleDrawable(ColorStateList.valueOf(0x22000000), rounded(R.color.surface_tonal, 24), null)
+            setPadding(dp(12), dp(12), dp(12), dp(12))
+            contentDescription = description
+            setOnClickListener { onClick() }
+        }
+
+    private fun settingsRow(title: String, subtitle: String, onClick: () -> Unit) =
+        LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            minimumHeight = dp(64)
+            background = RippleDrawable(ColorStateList.valueOf(0x22000000), rounded(R.color.surface, 12), null)
+            val words = column(8).apply {
+                addView(label(title, 16f, R.color.text_main, true))
+                addView(label(subtitle, 12f, R.color.text_soft))
+            }
+            addView(words, LinearLayout.LayoutParams(0, -2, 1f))
+            addView(label("›", 22f, R.color.brand).apply { importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO })
+            contentDescription = "$title, $subtitle"
+            isFocusable = true
             setOnClickListener { onClick() }
         }
 
@@ -1543,7 +1687,7 @@ class DialerActivity : ComponentActivity() {
         val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         listOf(left, right).forEach { (title, callback) ->
             val btn = action(title, R.color.surface_tonal, R.color.text_main, callback)
-            val lp = LinearLayout.LayoutParams(0, dp(60), 1f)
+            val lp = LinearLayout.LayoutParams(0, -2, 1f)
             lp.setMargins(dp(3), dp(3), dp(3), dp(3))
             row.addView(btn, lp)
         }
