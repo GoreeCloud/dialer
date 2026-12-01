@@ -245,3 +245,15 @@ Dedicated read-only remote profile navigation, alphabetical contact sections,
 pinned Lagoon theme. Android contacts retain system details. Rotation returns
 to Contacts rather than serializing remote profiles. No new permissions or
 network paths. Dedicated profile runtime acceptance remains pending.
+
+## Standalone 0.3.1-dev
+Selective CardDAV reads retain discovery metadata and use a nullable set of
+validated book paths (all, selected, or none). Remembered scope and discovery
+metadata are encrypted with the existing snapshot. Older snapshots restore
+with all books selected; refresh to discover book metadata. Initial login
+still fetches all books. Scope changes replace local data only on success,
+including encrypted save for remembered sessions; authentication failure
+clears the session. No server mutations or new permission. Call hero, timer,
+and answer/decline/end actions retain Telecom presentation and capabilities.
+Synthetic policy tests cover scope validation and timer bounds; live runtime
+and carrier acceptance remain necessary.

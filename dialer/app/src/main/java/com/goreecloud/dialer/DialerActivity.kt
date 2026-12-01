@@ -104,6 +104,8 @@ class DialerActivity : ComponentActivity() {
     }
     private var remoteStatus = "Not connected"
     private var contactBookFilter: String? = null
+    private var syncBooks: Set<String>? = null
+    private var discoveredBooks: List<RadicaleBook> = emptyList()
     private var remoteContacts: List<Contact> = emptyList()
     private var combinedNameIndex: Map<String, String> = emptyMap()
     private var combinedPhotoIndex: Map<String, android.graphics.Bitmap> = emptyMap()
@@ -515,23 +517,52 @@ class DialerActivity : ComponentActivity() {
             Call.STATE_DISCONNECTING -> "Ending…"
             else -> "Phone call"
         }
-        val pane = column(18).apply { background = rounded(R.color.surface, 26) }
-        pane.addView(label(state.uppercase(), 13f, R.color.text_soft, true))
-        if (canPresent && getSystemService(android.app.KeyguardManager::class.java)?.isKeyguardLocked == false) {
-            callerPhoto(number)?.let { photo ->
-                pane.addView(photoView(photo), LinearLayout.LayoutParams(dp(88), dp(88)).apply { gravity = Gravity.CENTER_HORIZONTAL })
+        val pane = column(22).apply {
+            background = rounded(R.color.surface, 26)
+            gravity = Gravity.CENTER_HORIZONTAL
+        }
+        pane.addView(label(state, 15f, R.color.brand, true).apply { gravity = Gravity.CENTER })
+        val unlocked = getSystemService(android.app.KeyguardManager::class.java)?.isKeyguardLocked == false
+        val photo = if (canPresent && unlocked) callerPhoto(number) else null
+        val avatar = photo?.let(::photoView) ?: label(
+            if (canPresent && unlocked && name != number) initials(name) else "☎",
+            34f, R.color.brand, true).apply {
+            gravity = Gravity.CENTER
+            background = rounded(R.color.surface_tonal, 64)
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        }
+        pane.addView(avatar, LinearLayout.LayoutParams(dp(104), dp(104)))
+        pane.addView(label(name, 28f, R.color.text_main, true).apply { gravity = Gravity.CENTER })
+        if (number.isNotBlank() && number != name) pane.addView(label(number, 16f, R.color.text_soft).apply { gravity = Gravity.CENTER })
+        if (call.state in setOf(Call.STATE_ACTIVE, Call.STATE_HOLDING)) {
+            val connectedAt = call.details.connectTimeMillis
+            val elapsed = CallPresentation.elapsedMillis(System.currentTimeMillis(), connectedAt)
+            if (elapsed != null) {
+                val timer = android.widget.Chronometer(this).apply {
+                    base = android.os.SystemClock.elapsedRealtime() - elapsed
+                    textSize = 19f
+                    setTextColor(color(R.color.text_soft))
+                    gravity = Gravity.CENTER
+                    addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
+                        override fun onViewAttachedToWindow(v: View) { start() }
+                        override fun onViewDetachedFromWindow(v: View) { stop() }
+                    })
+                }
+                pane.addView(timer)
             }
         }
-        pane.addView(label(name, 28f, R.color.text_main, true))
-        if (number.isNotBlank() && number != name) pane.addView(label(number, 16f, R.color.text_soft))
         body.addView(pane)
         if (ringing) {
-            body.addView(action("Answer", R.color.positive, R.color.on_positive) {
-                call.answer(VideoProfile.STATE_AUDIO_ONLY)
-            }.apply { topMargin(24) })
-            body.addView(action("Decline", R.color.negative, R.color.on_negative) {
-                call.reject(false, null)
-            }.apply { topMargin(10) })
+            val choices = LinearLayout(this).apply {
+                orientation = if (resources.configuration.fontScale >= 1.3f) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
+            }
+            choices.addView(callAction("Decline", R.color.negative, R.color.on_negative) {
+                if (CallSession.all().any { it === call } && call.state == Call.STATE_RINGING) call.reject(false, null)
+            }, controlParams(choices, true))
+            choices.addView(callAction("Answer", R.color.positive, R.color.on_positive) {
+                if (CallSession.all().any { it === call } && call.state == Call.STATE_RINGING) call.answer(VideoProfile.STATE_AUDIO_ONLY)
+            }, controlParams(choices, false))
+            body.addView(choices.apply { topMargin(24) })
             return
         }
         val service = CallSession.service
@@ -586,8 +617,8 @@ class DialerActivity : ComponentActivity() {
                 other.unhold()
             }.apply { topMargin(10) })
         }
-        body.addView(action("End call", R.color.negative, R.color.on_negative) {
-            call.disconnect()
+        body.addView(callAction("End call", R.color.negative, R.color.on_negative) {
+            if (CallSession.all().any { it === call }) call.disconnect()
         }.apply { topMargin(22) })
     }
 
@@ -1161,6 +1192,8 @@ class DialerActivity : ComponentActivity() {
         remoteLease = RadicaleVault.lease()
         remoteContacts = emptyList()
         contactBookFilter = null
+        syncBooks = null
+        discoveredBooks = emptyList()
         selectedProfile = null
         if (screen == "profile") screen = "contacts"
         contactLetter = null; contactLimit = ContactNavigation.PAGE
@@ -1197,15 +1230,52 @@ class DialerActivity : ComponentActivity() {
             }
         }
         controls.addView(auto)
+        val scope = syncBooks
+        controls.addView(label(if (scope == null) "Sync scope: All address books"
+            else "Sync scope: ${scope.size} selected books", 14f, R.color.text_soft))
         controls.addView(label(if (auto.isEnabled)
             "Every 15 minutes while Contacts is open and idle. No background sync or call-triggered requests. Failed reads retry after 5 minutes."
             else "Remember sign-in and complete a successful refresh to enable automatic refresh.", 13f, R.color.text_soft))
-        AlertDialog.Builder(this).setTitle("Radicale contacts")
+        val scopeButton = compactAction("Choose address books to sync", false) {}
+        controls.addView(scopeButton)
+        val dialog = AlertDialog.Builder(this).setTitle("Radicale contacts")
             .setMessage("$remoteStatus\nRead-only · https://radicale.goreecloud.com\nDisconnect erases saved credentials and contacts.")
             .setView(controls)
             .setPositiveButton("Refresh") { _, _ -> if (!remoteLoading) refreshRadicale() }
             .setNeutralButton("Disconnect") { _, _ -> disconnectRadicale(); render() }
-            .setNegativeButton("Close", null).show()
+            .setNegativeButton("Close", null).create()
+        scopeButton.setOnClickListener { dialog.dismiss(); showSyncBookSelection() }
+        dialog.show()
+    }
+
+    private fun showSyncBookSelection() {
+        if (remoteLoading || remoteClient == null) return
+        val books = discoveredBooks
+        if (books.isEmpty()) {
+            showError("Refresh the directory first to discover address books.")
+            return
+        }
+        val selected = syncBooks
+        val options = arrayOf("All address books (including future books)") + books.map { b -> if (books.count { it.name == b.name } > 1) b.name + " · " + b.id.trimEnd('/').substringAfterLast('/') else b.name }.toTypedArray()
+        val checked = BooleanArray(options.size) { index -> if (index == 0) selected == null else selected?.contains(books[index - 1].id) ?: true }
+        val dialog = AlertDialog.Builder(this).setTitle("Address books to synchronize")
+            .setMultiChoiceItems(options, checked) { d, which, on ->
+                checked[which] = on
+                val list = (d as AlertDialog).listView
+                if (which == 0 && on) {
+                    for (i in 1 until checked.size) { checked[i] = true; list.setItemChecked(i, true) }
+                } else if (which > 0 && !on) {
+                    checked[0] = false; list.setItemChecked(0, false)
+                }
+            }
+            .setPositiveButton("Apply and refresh") { _, _ ->
+                val requested = if (checked[0]) null else books.filterIndexed { i, _ -> checked[i + 1] }.map { it.id }.toSet()
+                AlertDialog.Builder(this).setTitle("Apply synchronization scope?")
+                    .setMessage("Only selected books will be downloaded. The local directory and saved scope change after a successful refresh. Nothing is deleted from Radicale.")
+                    .setPositiveButton("Apply and refresh") { _, _ -> refreshRadicale(requestedScope = requested) }
+                    .setNegativeButton("Cancel", null).show()
+            }.setNegativeButton("Cancel", null).create()
+        dialog.show()
     }
 
     private fun showRadicaleLogin() {
@@ -1284,6 +1354,8 @@ class DialerActivity : ComponentActivity() {
                 if (restored != null) {
                     val (session, rows) = restored
                     rememberedLogin = session.user to session.password
+                    syncBooks = session.selectedBooks
+                    discoveredBooks = session.books
                     lastRadicaleSuccess = session.savedAt
                     nextRadicaleRefresh = RadicaleRefreshPolicy.afterRestore(android.os.SystemClock.elapsedRealtime(),
                         System.currentTimeMillis(), session.savedAt)
@@ -1302,7 +1374,7 @@ class DialerActivity : ComponentActivity() {
         if (!accepted) { remoteLoading = false; remoteStatus = "Saved session unavailable · retry" }
     }
 
-    private fun refreshRadicale(automatic: Boolean = false) {
+    private fun refreshRadicale(automatic: Boolean = false, requestedScope: Set<String>? = syncBooks) {
         val client = remoteClient ?: return
         if (remoteLoading) return
         val generation = ++remoteGeneration
@@ -1310,18 +1382,22 @@ class DialerActivity : ComponentActivity() {
         remoteStatus = if (automatic) "Refreshing contacts…" else "Reading address books…"
         if (!automatic) render()
         val login = rememberedLogin
+        val previousScope = syncBooks
         val lease = remoteLease
         val accepted = remoteWorker.post {
             var saveFailed = false
             val result = runCatching {
-                val cards = client.read()
+                val directory = client.read(requestedScope)
+                val cards = directory.cards
                 val rows = projectRadicale(cards)
                 if (login != null) {
                     saveFailed = runCatching {
-                        check(remoteVault.write(lease, RadicaleVault.Session(login.first, login.second, cards, System.currentTimeMillis())))
+                        check(remoteVault.write(lease, RadicaleVault.Session(login.first, login.second, cards, System.currentTimeMillis(),
+                            requestedScope, directory.books)))
                     }.isFailure
                 }
-                rows
+                if (saveFailed && requestedScope != previousScope) error("Scope cache update failed")
+                directory.books to rows
             }
             runOnUiThread {
                 if (generation != remoteGeneration || isFinishing || isDestroyed) return@runOnUiThread
@@ -1329,14 +1405,18 @@ class DialerActivity : ComponentActivity() {
                 nextRadicaleRefresh = RadicaleRefreshPolicy.afterAttempt(android.os.SystemClock.elapsedRealtime(), result.isSuccess)
                 if (result.isSuccess) {
                     lastRadicaleSuccess = System.currentTimeMillis()
-                    remoteContacts = result.getOrThrow()
+                    val (books, rows) = result.getOrThrow()
+                    discoveredBooks = books
+                    syncBooks = requestedScope
+                    remoteContacts = rows
+                    selectedProfile = null
                     remoteStatus = "Connected · ${remoteContacts.mapNotNull { it.remote }.distinct().size} profiles" +
                         if (saveFailed) " · offline save failed" else if (login != null) " · saved offline" else ""
                 } else if (result.exceptionOrNull() is RadicaleDirectory.AuthenticationFailed) {
                     disconnectRadicale()
                     remoteStatus = "Sign-in failed · check credentials"
                 } else {
-                    remoteStatus = "Read failed · " + if (remoteContacts.isEmpty()) "no directory loaded" else "showing last loaded contacts"
+                    remoteStatus = if (saveFailed && requestedScope != previousScope) "Scope not changed · offline save failed" else "Read failed · " + if (remoteContacts.isEmpty()) "no directory loaded" else "showing last loaded contacts"
                 }
                 rebuildContactIndex()
                 if (screen == "keypad" && currentFocus is EditText) refreshKeypadSuggestions?.invoke()
@@ -2040,6 +2120,13 @@ class DialerActivity : ComponentActivity() {
             minimumHeight = dp(48)
             setPadding(dp(10), dp(6), dp(10), dp(6))
             setOnClickListener { onClick() }
+        }
+
+    private fun callAction(title: String, backgroundColor: Int, foregroundColor: Int, onClick: () -> Unit) =
+        action(title, backgroundColor, foregroundColor, onClick).apply {
+            minimumHeight = dp(60)
+            textSize = 16f
+            background = RippleDrawable(ColorStateList.valueOf(0x33FFFFFF), rounded(backgroundColor, 28), null)
         }
 
     private fun compactAction(title: String, primary: Boolean, onClick: () -> Unit) =
