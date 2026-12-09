@@ -83,6 +83,7 @@ class DialerActivity : ComponentActivity() {
     private val remoteVault by lazy { RadicaleVault(applicationContext) }
     private var remoteLease = 0L
     private var rememberedLogin: Pair<String, String>? = null
+    private var legacyOfflineDirectory = false
     private var remoteGeneration = 0L
     private var remoteLoading = false
     private val syncPrefs by lazy { getSharedPreferences("radicale_sync", MODE_PRIVATE) }
@@ -1276,6 +1277,7 @@ class DialerActivity : ComponentActivity() {
         remoteClient = null
         rememberedLogin = null
         remoteLoading = false
+        legacyOfflineDirectory = false
         val cleared = runCatching { remoteVault.clear() }.isSuccess
         remoteLease = RadicaleVault.lease()
         remoteContacts = emptyList()
@@ -1297,7 +1299,7 @@ class DialerActivity : ComponentActivity() {
         if (remoteClient == null) {
             if (remoteVault.exists()) {
                 AlertDialog.Builder(this).setTitle("Saved Radicale session")
-                    .setMessage("The saved session is unavailable. Erase it before connecting again.")
+                    .setMessage(if (legacyOfflineDirectory) "Your previous contacts remain available offline. This saved session has no verified server binding and cannot reconnect. You may keep the offline directory, or explicitly erase it before connecting with a new server and credentials. No saved credentials will be reused." else "The saved session is unavailable. Erase it before connecting again.")
                     .setPositiveButton("Erase saved session") { _, _ -> disconnectRadicale(); render() }
                     .setNegativeButton("Cancel", null).show()
             } else showRadicaleLogin()
@@ -1321,7 +1323,7 @@ class DialerActivity : ComponentActivity() {
         body.addView(label("Radicale contacts", 21f, R.color.text_main, true))
         val status = column(14).apply { background = rounded(R.color.surface, 20) }
         status.addView(label(remoteStatus, 16f, R.color.text_main, true))
-        status.addView(label("radicale.goreecloud.com · Read-only", 13f, R.color.text_soft))
+        status.addView(label((remoteClient?.serverOrigin ?: "Offline only") + " · Read-only", 13f, R.color.text_soft))
         val stamp = if (lastRadicaleSuccess > 0L) java.text.DateFormat.getDateTimeInstance().format(java.util.Date(lastRadicaleSuccess)) else "Not yet"
         status.addView(label("Last successful refresh: $stamp", 13f, R.color.text_soft))
         status.addView(action("Refresh contacts", R.color.brand, R.color.on_brand) {
@@ -1399,6 +1401,11 @@ class DialerActivity : ComponentActivity() {
 
     private fun showRadicaleLogin() {
         val fields = column(12)
+        val server = EditText(this).apply {
+            hint = "HTTPS CardDAV server"; setSingleLine(true); styleEditor(this)
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_URI
+            importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO
+        }
         val user = EditText(this).apply {
             hint = "Radicale username"; setSingleLine(true); styleEditor(this)
             inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
@@ -1413,16 +1420,17 @@ class DialerActivity : ComponentActivity() {
             text = "Remember sign-in and contacts on this device"
             isChecked = false
         }
-        fields.addView(user); fields.addView(password); fields.addView(remember)
+        fields.addView(server); fields.addView(user); fields.addView(password); fields.addView(remember)
         AlertDialog.Builder(this).setTitle("Connect Radicale")
-            .setMessage("Read your address books and embedded photos from radicale.goreecloud.com over HTTPS. No contact edits or uploads. By default, credentials and contacts stay in memory. Enable Remember to encrypt credentials and the last successful directory on this device for offline access. Disconnect clears them.")
+            .setMessage("Read your address books and embedded photos from your explicitly configured HTTPS CardDAV server. No contact edits or uploads. By default, credentials and contacts stay in memory. Enable Remember to encrypt credentials and the last successful directory on this device for offline access. Disconnect clears them.")
             .setView(fields)
             .setPositiveButton("Connect") { _, _ ->
+                val origin = runCatching { RadicaleOrigin.parse(server.text.toString()) }.getOrNull()
                 val name = user.text.toString().trim()
                 val secret = password.text.toString()
                 password.text.clear()
-                if (!RadicaleDirectory.validUser(name) || secret.isEmpty() || secret.length > 512) {
-                    showError("Enter a supported Radicale username and password.")
+                if (origin == null || !RadicaleDirectory.validUser(name) || secret.isEmpty() || secret.length > 512) {
+                    showError("Enter your HTTPS server origin and a supported username and password.")
                 } else {
                     disconnectRadicale()
                     if (remoteVault.exists()) {
@@ -1430,7 +1438,7 @@ class DialerActivity : ComponentActivity() {
                         return@setPositiveButton
                     }
                     rememberedLogin = if (remember.isChecked) name to secret else null
-                    remoteClient = RadicaleDirectory(name, secret)
+                    remoteClient = RadicaleDirectory(origin, name, secret)
                     refreshRadicale()
                 }
             }.setNegativeButton("Cancel", null).create().apply {
@@ -1472,17 +1480,19 @@ class DialerActivity : ComponentActivity() {
                 val restored = result.getOrNull()
                 if (restored != null) {
                     val (session, rows) = restored
-                    rememberedLogin = session.user to session.password
+                    val origin = session.origin
+                    legacyOfflineDirectory = origin == null
+                    rememberedLogin = if (origin != null) session.user to session.password else null
                     syncBooks = session.selectedBooks
                     discoveredBooks = session.books
                     lastRadicaleSuccess = session.savedAt
                     nextRadicaleRefresh = RadicaleRefreshPolicy.afterRestore(android.os.SystemClock.elapsedRealtime(),
                         System.currentTimeMillis(), session.savedAt)
-                    remoteClient = RadicaleDirectory(session.user, session.password)
+                    remoteClient = if (origin != null) RadicaleDirectory(origin, session.user, session.password) else null
                     remoteContacts = rows
                     val stamp = java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.SHORT, java.text.DateFormat.SHORT)
                         .format(java.util.Date(session.savedAt))
-                    remoteStatus = "Offline contacts · saved $stamp"
+                    remoteStatus = if (legacyOfflineDirectory) "Legacy offline contacts · reconnect requires new sign-in" else "Offline contacts · saved $stamp"
                 } else remoteStatus = "Saved session unavailable · erase or reconnect"
                 rebuildContactIndex()
                 if (screen == "keypad" && currentFocus is EditText) refreshKeypadSuggestions?.invoke()
@@ -1512,7 +1522,7 @@ class DialerActivity : ComponentActivity() {
                 if (login != null) {
                     saveFailed = runCatching {
                         check(remoteVault.write(lease, RadicaleVault.Session(login.first, login.second, cards, System.currentTimeMillis(),
-                            requestedScope, directory.books)))
+                            requestedScope, directory.books, client.serverOrigin)))
                     }.isFailure
                 }
                 if (saveFailed && requestedScope != previousScope) error("Scope cache update failed")

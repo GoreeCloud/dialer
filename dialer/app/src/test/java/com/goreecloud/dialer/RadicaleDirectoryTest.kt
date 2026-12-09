@@ -5,12 +5,14 @@ import org.junit.Test
 
 class RadicaleDirectoryTest {
     @Test fun scopeAndAuthorityAreStrict() {
-        assertEquals("/sample/book/a.vcf", RadicaleDirectory.safePath("sample", "/sample/book/a.vcf"))
-        assertEquals("/sample/book/", RadicaleDirectory.safePath("sample", "https://radicale.goreecloud.com/sample/book/"))
-        for (href in listOf("http://radicale.goreecloud.com/sample/book/", "https://evil.example/sample/book/",
-            "//evil.example/sample/book/", "/other/book/", "/sample/../other/", "/sample/%2e%2e/book/",
-            "/sample/book/?secret=1", "/sample/book/#a", "https://a@radicale.goreecloud.com/sample/book/")) {
-            assertTrue(href, runCatching { RadicaleDirectory.safePath("sample", href) }.isFailure)
+        val origin = RadicaleOrigin.parse("https://one.example/")
+        assertEquals("https://one.example", origin)
+        assertEquals("/sample/book/a.vcf", RadicaleOrigin.path(origin, "sample", "/sample/book/a.vcf"))
+        assertEquals("/sample/book/", RadicaleOrigin.path(origin, "sample", "https://one.example/sample/book/"))
+        for (href in listOf("http://one.example/sample/book/", "https://two.example/sample/book/",
+            "//two.example/sample/book/", "/other/book/", "/sample/../other/", "/sample/%2e%2e/book/",
+            "/sample/book/?secret=1", "/sample/book/#a", "https://one.example:8443/sample/book/")) {
+            assertTrue(href, runCatching { RadicaleOrigin.path(origin, "sample", href) }.isFailure)
         }
         assertFalse(RadicaleDirectory.validUser(".."))
     }

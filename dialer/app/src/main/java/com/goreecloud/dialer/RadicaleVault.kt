@@ -17,7 +17,8 @@ import java.util.Base64
 /** Explicit opt-in encrypted snapshot. No backup, plaintext fallback or network access. */
 internal class RadicaleVault(context: Context) {
     data class Session(val user: String, val password: String, val cards: List<RadicaleCard>, val savedAt: Long,
-        val selectedBooks: Set<String>? = null, val books: List<RadicaleBook> = emptyList())
+        val selectedBooks: Set<String>? = null, val books: List<RadicaleBook> = emptyList(),
+        val origin: String? = null)
     private val file = AtomicFile(File(context.noBackupFilesDir, "radicale-v1.enc"))
     companion object {
         private const val ALIAS = "goreecloud.dialer.radicale.v1"
@@ -56,9 +57,11 @@ internal class RadicaleVault(context: Context) {
             }
             output.toByteArray().also { require(it.size >= 30) }
         }
-        require(data[0] == 1.toByte())
+        val version = data[0].toInt()
+        require(version == 1 || version == 2)
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.DECRYPT_MODE, key(false), GCMParameterSpec(128, data.copyOfRange(1,13)))
+        if (version == 2) cipher.updateAAD(byteArrayOf(2))
         val plain = cipher.doFinal(data,13,data.size-13)
         try {
             val root = JSONObject(String(plain, Charsets.UTF_8))
@@ -97,11 +100,18 @@ internal class RadicaleVault(context: Context) {
                 }.also { require(RadicaleBookScope.valid(user,it.map { b -> b.id }.toSet())) }
             } else emptyList()
             require(selected == null || cards.all { it.bookId in selected })
-            Session(user,password,cards,root.getLong("saved"),selected,books)
+            val origin = if (version == 2) root.getString("origin").also {
+                require(RadicaleOrigin.parse(it) == it)
+            } else null
+            // Legacy snapshots remain readable offline, but never return reusable credentials.
+            Session(user,if (origin != null) password else "",cards,root.getLong("saved"),selected,books,origin)
         } finally { plain.fill(0) }
     }
     fun write(token: Long, session: Session): Boolean = synchronized(lock) {
         if (token != epoch) return@synchronized false
+        val origin = requireNotNull(session.origin) { "Explicit origin required for saved directory" }
+        require(RadicaleOrigin.parse(origin) == origin && RadicaleDirectory.validUser(session.user) &&
+            session.password.isNotEmpty() && session.password.length <= 512)
         require(session.cards.size <= 1500)
         val cards = JSONArray()
         session.cards.forEach { card ->
@@ -118,7 +128,7 @@ internal class RadicaleVault(context: Context) {
             session.cards.all { it.bookId in session.selectedBooks }))
         require(session.books.size <= RadicaleDirectory.MAX_BOOKS &&
             RadicaleBookScope.valid(session.user,session.books.map { it.id }.toSet()))
-        val root = JSONObject().put("user",session.user).put("password",session.password)
+        val root = JSONObject().put("origin",origin).put("user",session.user).put("password",session.password)
             .put("saved",session.savedAt).put("cards",cards)
         session.selectedBooks?.let { root.put("selectedBooks",JSONArray(it.toList())) }
         root.put("books",JSONArray(session.books.map { JSONObject().put("id",it.id).put("name",it.name) }))
@@ -128,9 +138,10 @@ internal class RadicaleVault(context: Context) {
             val cipher = Cipher.getInstance("AES/GCM/NoPadding")
             cipher.init(Cipher.ENCRYPT_MODE,key(true))
             require(cipher.iv.size == 12)
+            cipher.updateAAD(byteArrayOf(2))
             val output = file.startWrite()
             try {
-                output.write(1); output.write(cipher.iv); output.write(cipher.doFinal(plain))
+                output.write(2); output.write(cipher.iv); output.write(cipher.doFinal(plain))
                 file.finishWrite(output)
             } catch (e: Exception) { file.failWrite(output); throw e }
             true
