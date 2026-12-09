@@ -1471,6 +1471,12 @@ class DialerActivity : ComponentActivity() {
 
     private fun reconnectLegacyDirectory(origin: String, user: String, password: String) {
         if (!legacyOfflineDirectory || remoteLoading || remoteClient != null) return
+        // Persist the opt-out before any replacement can commit. An Activity/process
+        // death after the encrypted write must not revive the legacy auto-refresh flag.
+        if (!syncPrefs.edit().remove("enabled").commit()) {
+            showError("Could not disable previous automatic refresh. Offline contacts retained.")
+            return
+        }
         val freshClient = RadicaleDirectory(origin, user, password)
         pendingLegacyClient = freshClient
         val generation = ++remoteGeneration
@@ -1500,7 +1506,6 @@ class DialerActivity : ComponentActivity() {
                     remoteClient = freshClient
                     rememberedLogin = user to password
                     legacyOfflineDirectory = false
-                    syncPrefs.edit().remove("enabled").commit()
                     nextRadicaleRefresh = 0L
                     lastRadicaleSuccess = stamp
                     syncBooks = null
