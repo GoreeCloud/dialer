@@ -11,7 +11,7 @@ internal object RadicaleBookScope {
     fun valid(user: String, ids: Set<String>): Boolean =
         RadicaleDirectory.validUser(user) && ids.size <= RadicaleDirectory.MAX_BOOKS && ids.all {
             runCatching {
-                RadicaleDirectory.safePath(user, it) == it && it != "/$user/" && it.endsWith("/")
+                RadicaleOrigin.relativePath(user, it) == it && it != "/$user/" && it.endsWith("/")
             }.getOrDefault(false)
         }
 }
