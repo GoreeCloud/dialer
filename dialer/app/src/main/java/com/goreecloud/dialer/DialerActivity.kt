@@ -84,6 +84,7 @@ class DialerActivity : ComponentActivity() {
     private var remoteLease = 0L
     private var rememberedLogin: Pair<String, String>? = null
     private var legacyOfflineDirectory = false
+    private var pendingLegacyClient: RadicaleDirectory? = null
     private var remoteGeneration = 0L
     private var remoteLoading = false
     private val syncPrefs by lazy { getSharedPreferences("radicale_sync", MODE_PRIVATE) }
@@ -283,6 +284,9 @@ class DialerActivity : ComponentActivity() {
         remoteContacts = emptyList()
         combinedPhotoIndex = emptyMap()
         combinedNameIndex = emptyMap()
+        pendingLegacyClient?.close()
+        pendingLegacyClient = null
+        RadicaleVault.invalidate(remoteLease)
         remoteWorker.shutdownNow()
         providerExecutor.shutdownNow()
         super.onDestroy()
@@ -1278,6 +1282,8 @@ class DialerActivity : ComponentActivity() {
         rememberedLogin = null
         remoteLoading = false
         legacyOfflineDirectory = false
+        pendingLegacyClient?.close()
+        pendingLegacyClient = null
         val cleared = runCatching { remoteVault.clear() }.isSuccess
         remoteLease = RadicaleVault.lease()
         remoteContacts = emptyList()
@@ -1298,10 +1304,23 @@ class DialerActivity : ComponentActivity() {
         }
         if (remoteClient == null) {
             if (remoteVault.exists()) {
-                AlertDialog.Builder(this).setTitle("Saved Radicale session")
-                    .setMessage(if (legacyOfflineDirectory) "Your previous contacts remain available offline. This saved session has no verified server binding and cannot reconnect. You may keep the offline directory, or explicitly erase it before connecting with a new server and credentials. No saved credentials will be reused." else "The saved session is unavailable. Erase it before connecting again.")
-                    .setPositiveButton("Erase saved session") { _, _ -> disconnectRadicale(); render() }
-                    .setNegativeButton("Cancel", null).show()
+                if (legacyOfflineDirectory) {
+                    AlertDialog.Builder(this).setTitle("Saved offline directory")
+                        .setMessage("Keep your offline contacts, or connect with fresh credentials. The old encrypted directory is retained until a fresh download and encrypted save succeed. Old records are never uploaded or merged into another server.")
+                        .setPositiveButton("Connect safely") { _, _ -> showRadicaleLogin(replaceLegacy = true) }
+                        .setNeutralButton("Erase saved session") { _, _ ->
+                            AlertDialog.Builder(this).setTitle("Erase offline contacts?")
+                                .setMessage("This erases the saved local directory. The server is unchanged.")
+                                .setPositiveButton("Erase") { _, _ -> disconnectRadicale(); render() }
+                                .setNegativeButton("Cancel", null).show()
+                        }
+                        .setNegativeButton("Keep offline", null).show()
+                } else {
+                    AlertDialog.Builder(this).setTitle("Saved Radicale session")
+                        .setMessage("The saved session is unavailable. Erase it before connecting again.")
+                        .setPositiveButton("Erase saved session") { _, _ -> disconnectRadicale(); render() }
+                        .setNegativeButton("Cancel", null).show()
+                }
             } else showRadicaleLogin()
             return
         }
@@ -1399,7 +1418,7 @@ class DialerActivity : ComponentActivity() {
         dialog.show()
     }
 
-    private fun showRadicaleLogin() {
+    private fun showRadicaleLogin(replaceLegacy: Boolean = false) {
         val fields = column(12)
         val server = EditText(this).apply {
             hint = "HTTPS CardDAV server"; setSingleLine(true); styleEditor(this)
@@ -1418,19 +1437,22 @@ class DialerActivity : ComponentActivity() {
         }
         val remember = android.widget.CheckBox(this).apply {
             text = "Remember sign-in and contacts on this device"
-            isChecked = false
+            isChecked = replaceLegacy
+            isEnabled = !replaceLegacy
         }
         fields.addView(server); fields.addView(user); fields.addView(password); fields.addView(remember)
         AlertDialog.Builder(this).setTitle("Connect Radicale")
-            .setMessage("Read your address books and embedded photos from your explicitly configured HTTPS CardDAV server. No contact edits or uploads. By default, credentials and contacts stay in memory. Enable Remember to encrypt credentials and the last successful directory on this device for offline access. Disconnect clears them.")
+            .setMessage(if (replaceLegacy) "Use fresh credentials for your chosen HTTPS server. This explicitly replaces the old offline directory only after a complete new read and encrypted save succeed. Old contacts and passwords are never sent or merged. Cancel or failure keeps your old offline contacts." else "Read your address books and embedded photos from your explicitly configured HTTPS CardDAV server. No contact edits or uploads. By default, credentials and contacts stay in memory. Enable Remember to encrypt credentials and the last successful directory on this device for offline access. Disconnect clears them.")
             .setView(fields)
-            .setPositiveButton("Connect") { _, _ ->
+            .setPositiveButton(if (replaceLegacy) "Download and replace" else "Connect") { _, _ ->
                 val origin = runCatching { RadicaleOrigin.parse(server.text.toString()) }.getOrNull()
                 val name = user.text.toString().trim()
                 val secret = password.text.toString()
                 password.text.clear()
                 if (origin == null || !RadicaleDirectory.validUser(name) || secret.isEmpty() || secret.length > 512) {
                     showError("Enter your HTTPS server origin and a supported username and password.")
+                } else if (replaceLegacy) {
+                    reconnectLegacyDirectory(origin, name, secret)
                 } else {
                     disconnectRadicale()
                     if (remoteVault.exists()) {
@@ -1445,6 +1467,66 @@ class DialerActivity : ComponentActivity() {
                 window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
                 setOnDismissListener { password.text.clear() }
             }.show()
+    }
+
+    private fun reconnectLegacyDirectory(origin: String, user: String, password: String) {
+        if (!legacyOfflineDirectory || remoteLoading || remoteClient != null) return
+        val freshClient = RadicaleDirectory(origin, user, password)
+        pendingLegacyClient = freshClient
+        val generation = ++remoteGeneration
+        val lease = remoteLease
+        remoteLoading = true
+        remoteStatus = "Reading replacement directory · old contacts retained"
+        render()
+        val accepted = remoteWorker.post {
+            val result = runCatching {
+                // A fresh, independent read: never reuse the old book scope or records.
+                val directory = freshClient.read(null)
+                val rows = projectRadicale(directory.cards)
+                val stamp = System.currentTimeMillis()
+                check(remoteVault.replaceLegacy(lease, RadicaleVault.Session(user, password,
+                    directory.cards, stamp, null, directory.books, freshClient.serverOrigin)))
+                Triple(directory.books, rows, stamp)
+            }
+            runOnUiThread {
+                if (generation != remoteGeneration || isFinishing || isDestroyed) {
+                    freshClient.close()
+                    return@runOnUiThread
+                }
+                pendingLegacyClient = null
+                remoteLoading = false
+                if (result.isSuccess) {
+                    val (books, rows, stamp) = result.getOrThrow()
+                    remoteClient = freshClient
+                    rememberedLogin = user to password
+                    legacyOfflineDirectory = false
+                    syncPrefs.edit().remove("enabled").commit()
+                    nextRadicaleRefresh = 0L
+                    lastRadicaleSuccess = stamp
+                    syncBooks = null
+                    discoveredBooks = books
+                    remoteContacts = rows
+                    contactBookFilter = null
+                    selectedProfile = null
+                    if (screen == "profile") screen = "contacts"
+                    contactLetter = null
+                    contactLimit = ContactNavigation.PAGE
+                    remoteStatus = "Connected · replacement saved offline"
+                } else {
+                    freshClient.close()
+                    remoteStatus = "Replacement failed · previous offline contacts retained"
+                }
+                rebuildContactIndex()
+                render()
+            }
+        }
+        if (!accepted) {
+            freshClient.close()
+            pendingLegacyClient = null
+            remoteLoading = false
+            remoteStatus = "Directory worker busy · previous offline contacts retained"
+            render()
+        }
     }
 
     private fun projectRadicale(cards: List<RadicaleCard>): List<Contact> {

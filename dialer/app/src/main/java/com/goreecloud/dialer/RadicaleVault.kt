@@ -26,6 +26,7 @@ internal class RadicaleVault(context: Context) {
         private val lock = Any()
         private var epoch = 0L
         fun lease(): Long = synchronized(lock) { ++epoch }
+        fun invalidate(token: Long) = synchronized(lock) { if (token == epoch) ++epoch }
     }
     private fun keys() = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
     private fun key(create: Boolean): SecretKey {
@@ -106,6 +107,16 @@ internal class RadicaleVault(context: Context) {
             // Legacy snapshots remain readable offline, but never return reusable credentials.
             Session(user,if (origin != null) password else "",cards,root.getLong("saved"),selected,books,origin)
         } finally { plain.fill(0) }
+    }
+    /** Replace an authenticated legacy snapshot only after explicit fresh sign-in.
+     * No old credentials, book selection or cards are used in the new session.
+     * AtomicFile preserves the prior ciphertext on an unsuccessful write.
+     */
+    fun replaceLegacy(token: Long, fresh: Session): Boolean = synchronized(lock) {
+        if (token != epoch) return@synchronized false
+        val previous = read(token) ?: return@synchronized false
+        if (previous.origin != null) return@synchronized false
+        write(token, fresh)
     }
     fun write(token: Long, session: Session): Boolean = synchronized(lock) {
         if (token != epoch) return@synchronized false

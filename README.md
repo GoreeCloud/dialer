@@ -1,7 +1,7 @@
 # GoreeCloud Dialer
 
-**Internal document revision:** rev.1 (first controlled baseline)  
-**Last edited:** 2026-12-09T09:04:11-06:00
+**Internal document revision:** rev.2  
+**Last edited:** 2026-12-09T09:11:07-06:00
 
 Native, open-source Android phone application for the GoreeCloud family ecosystem, inspired by the usability of Samsung Phone and Google Phone without copying proprietary code or artwork.
 
@@ -52,7 +52,7 @@ Adapted read-only CardDAV and vCard/photo validation from GoreeCloud/contacts at
 
 ### 0.2.7-dev encrypted offline Radicale directory
 
-Isolation candidate: new encrypted snapshots use an authenticated version-2 envelope containing the exact normalized server origin. Old version-1 snapshots remain readable offline without returning saved passwords to the network session. There is no automatic migration, credential reuse or origin inference; keep the old offline directory or explicitly erase it before a fresh sign-in. Switching origins never transfers the old directory. Downgrading cannot read version-2 snapshots. Physical-device Keystore and migration acceptance remain required before release.
+Isolation candidate: new encrypted snapshots use an authenticated version-2 envelope containing the exact normalized server origin. Old version-1 snapshots remain readable offline without returning saved passwords to the network session. There is no automatic migration, credential reuse or origin inference. Keep the old offline directory, explicitly erase it, or choose Connect safely and enter fresh credentials. Explicit Download and replace retains the old encrypted snapshot until a complete independent read and atomic encrypted save succeed; failed authentication, read, stale lease or save retains the old offline records. A successful replacement removes the previous local snapshot and never transfers its records or credentials. Automatic refresh remains off until opted in. Downgrading cannot read version-2 snapshots. Physical-device Keystore and migration acceptance remain required before release.
 The optional **Remember sign-in and contacts on this device** checkbox is off by default. On successful authenticated read, it encrypts the account credentials and bounded directory projection (including supported embedded photos) with Android Keystore AES-256-GCM in the app's no-backup directory. Restore is local only, with the saved timestamp; network reads still require Connect or Refresh. Disconnect and Clear Dialer local data delete the snapshot and key. An authentication failure clears the remembered session. No new permission, new backend, plaintext fallback, or background sync. Synthetic Android Keystore round-trip, ciphertext tamper and stale-write tests are included; physical and authenticated qualification remain required.
 
 ### 0.2.8-dev expanded Radicale browser

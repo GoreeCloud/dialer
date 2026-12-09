@@ -66,12 +66,24 @@ class RadicaleVaultTest {
             assertArrayEquals(bytes,file.readBytes())
             assertTrue(runCatching { vault.write(token,restored) }.isFailure)
             assertArrayEquals(bytes,file.readBytes())
+            assertTrue(runCatching { vault.replaceLegacy(token,initial.copy(origin=null)) }.isFailure)
+            assertArrayEquals(bytes,file.readBytes())
+            val freshToken = RadicaleVault.lease()
+            assertFalse(vault.replaceLegacy(token,initial))
+            assertArrayEquals(bytes,file.readBytes())
+            val replacement = initial.copy(origin="https://two.example:8443",user="new-user")
+            assertTrue(vault.replaceLegacy(freshToken,replacement))
+            assertEquals(replacement,vault.read(freshToken))
+            val committed = file.readBytes()
+            assertFalse(vault.replaceLegacy(freshToken,initial))
+            assertArrayEquals(committed,file.readBytes())
             // A version-2 ciphertext cannot be downgraded by changing its clear header.
-            assertTrue(vault.write(token,initial))
             val modified = file.readBytes()
             modified[0] = 1
             file.writeBytes(modified)
-            assertTrue(runCatching { vault.read(token) }.isFailure)
+            assertTrue(runCatching { vault.read(freshToken) }.isFailure)
+            RadicaleVault.invalidate(freshToken)
+            assertFalse(vault.write(freshToken,replacement))
         } finally { vault.clear() }
     }
 }
