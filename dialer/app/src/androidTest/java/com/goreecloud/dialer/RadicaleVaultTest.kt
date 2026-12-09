@@ -41,4 +41,37 @@ class RadicaleVaultTest {
             assertNull(vault.read(RadicaleVault.lease()))
         } finally { vault.clear() }
     }
+
+    @Test fun legacyCiphertextRemainsOfflineAndUnchanged() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val vault = RadicaleVault(context)
+        assertFalse("Refusing to modify existing saved contact data", vault.exists())
+        val token = RadicaleVault.lease()
+        val file = File(context.noBackupFilesDir,"radicale-v1.enc")
+        try {
+            // Establish a disposable Android Keystore key using the normal writer.
+            val initial = RadicaleVault.Session("fixture","synthetic-only",emptyList(),1L,origin="https://one.example")
+            assertTrue(vault.write(token,initial))
+            val key = java.security.KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+                .getKey("goreecloud.dialer.radicale.v1",null)
+            val cipher = javax.crypto.Cipher.getInstance("AES/GCM/NoPadding")
+            cipher.init(javax.crypto.Cipher.ENCRYPT_MODE,key)
+            val legacy = """{"user":"fixture","password":"synthetic-legacy-only","saved":2,"cards":[{"name":"Offline fixture","phones":[],"emails":[],"org":"","title":"","favorite":false}]}"""
+            val bytes = byteArrayOf(1) + cipher.iv + cipher.doFinal(legacy.toByteArray(Charsets.UTF_8))
+            file.writeBytes(bytes)
+            val restored = requireNotNull(vault.read(token))
+            assertNull(restored.origin)
+            assertEquals("",restored.password)
+            assertEquals("Offline fixture",restored.cards.single().name)
+            assertArrayEquals(bytes,file.readBytes())
+            assertTrue(runCatching { vault.write(token,restored) }.isFailure)
+            assertArrayEquals(bytes,file.readBytes())
+            // A version-2 ciphertext cannot be downgraded by changing its clear header.
+            assertTrue(vault.write(token,initial))
+            val modified = file.readBytes()
+            modified[0] = 1
+            file.writeBytes(modified)
+            assertTrue(runCatching { vault.read(token) }.isFailure)
+        } finally { vault.clear() }
+    }
 }
