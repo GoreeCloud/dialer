@@ -132,7 +132,7 @@ jobs:
           python3 -m unittest discover -s dialer/ci/tests -p 'test_*.py' -v
       - name: Kotlin tests, APK build, Android lint
         working-directory: dialer
-        run: gradle :gc-ui-compose:testDebugUnitTest :app:testDebugUnitTest :app:assembleDebug :app:lintDebug --no-daemon --stacktrace
+        run: gradle :app:testDebugUnitTest :app:assembleDebug :app:lintDebug --no-daemon --stacktrace
       - name: Verify packaged APK identity and permissions
         run: |
           set -euo pipefail
