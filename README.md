@@ -14,7 +14,7 @@ Native, open-source Android phone application for the GoreeCloud family ecosyste
 
 ## Provenance
 
-Standalone source snapshot of the existing MIT-licensed GoreeCloud Android Defaults dialer at [414e407dc2002555e2dea840ef2af1291bf0a2cf](https://github.com/GoreeCloud/android-defaults/commit/414e407dc2002555e2dea840ef2af1291bf0a2cf). Upstream history and other applications are untouched. The shared GC UI source copy retains its own MIT notice and pinned provenance. The standalone preview uses canonical Lagoon tokens for native Views and the Compose keypad tiles, call-history overview and privacy panel. The number editor, navigation and other screens remain native Views.
+Standalone source snapshot of the existing MIT-licensed GoreeCloud Android Defaults dialer at [414e407dc2002555e2dea840ef2af1291bf0a2cf](https://github.com/GoreeCloud/android-defaults/commit/414e407dc2002555e2dea840ef2af1291bf0a2cf). Upstream history and other applications are untouched. The shared [GoreeCloud UI 1.3.0](https://github.com/GoreeCloud/gc-ui/releases/tag/v1.3.0) library (MIT) is pinned by checksum. The standalone preview uses canonical Lagoon tokens for native Views and the Compose keypad tiles, call-history overview and privacy panel. The number editor, navigation and other screens remain native Views.
 
 ## Roadmap
 

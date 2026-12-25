@@ -1,14 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- Exact Lagoon roles from pinned gc-ui-compose GeneratedGoreePalettes.kt. -->
-    <color name="canvas">#0D121D</color>
-    <color name="surface">#171D2A</color>
-    <color name="surface_tonal">#252D3D</color>
+    <!-- Exact Lagoon roles from the GoreeCloud UI 1.3.0 library. Update them together with it. -->
+    <color name="canvas">#121212</color>
+    <color name="surface">#1C1C1C</color>
+    <color name="surface_tonal">#292929</color>
     <color name="brand">#8BE7F1</color>
     <color name="on_brand">#003A42</color>
-    <color name="text_main">#F2F4FB</color>
-    <color name="text_soft">#CED5E5</color>
-    <color name="outline">#505B70</color>
+    <color name="text_main">#F4F4F4</color>
+    <color name="text_soft">#D5D5D5</color>
+    <color name="outline">#595959</color>
     <color name="positive">#95E0BB</color>
     <color name="negative">#FFB4AB</color>
     <color name="on_positive">#0D271D</color>
