@@ -1,5 +1,6 @@
 package com.goreecloud.dialer
 
+import android.app.KeyguardManager
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -7,6 +8,7 @@ import android.app.PendingIntent
 import android.app.Person
 import android.content.Context
 import android.content.Intent
+import android.graphics.drawable.Icon
 import android.net.Uri
 import android.telecom.CallAudioState
 import android.os.Build
@@ -133,9 +135,10 @@ class PhoneInCallService : InCallService() {
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
+        val person = callerFor(call, token, ringing)
         val builder = Notification.Builder(this, CHANNEL)
             .setSmallIcon(R.drawable.ic_phone)
-            .setContentTitle(if (ringing) "Incoming phone call" else "Phone call")
+            .setContentTitle(person?.name ?: if (ringing) "Incoming phone call" else "Phone call")
             .setContentText(if (ringing) "Answer or decline" else "Tap for call controls")
             .setCategory(Notification.CATEGORY_CALL)
             .setVisibility(Notification.VISIBILITY_PRIVATE)
@@ -151,33 +154,39 @@ class PhoneInCallService : InCallService() {
         val decline = actionIntent(CallActionReceiver.DECLINE, 11, token)
         val answer = actionIntent(CallActionReceiver.ANSWER, 12, token)
         val hangup = actionIntent(CallActionReceiver.END, 13, token)
-        if (Build.VERSION.SDK_INT >= 31) {
-            // Native CallStyle is system-ranked on Android 12+. Keep caller data
-            // out of the shade; callers with withheld numbers remain private.
-            val caller = Person.Builder().setName("Phone call").build()
-            builder.setStyle(if (ringing) {
-                Notification.CallStyle.forIncomingCall(caller, decline, answer)
-            } else {
-                Notification.CallStyle.forOngoingCall(caller, hangup)
-            })
+        // Android 14+ user/system may deny full-screen access; the ordinary notification stays.
+        val fullscreenAllowed = Build.VERSION.SDK_INT < 34 || notifications.canUseFullScreenIntent()
+        person?.thumb?.let { builder.setLargeIcon(it) }
+        if (Build.VERSION.SDK_INT >= 31 && CallPresentation.systemCallStyle(Build.VERSION.SDK_INT, ringing, fullscreenAllowed)) {
+            // Native CallStyle is system-ranked on Android 12+. It names a saved contact only when
+            // CallPresentation allows it; everybody else stays "Phone call".
+            val caller = Person.Builder().setName(person?.name ?: "Phone call")
+                .apply { person?.thumb?.let { setIcon(Icon.createWithBitmap(it)) } }.build()
+            builder.setStyle(Notification.CallStyle.forIncomingCall(caller, decline, answer))
         } else if (ringing) {
             builder.addAction(Notification.Action.Builder(null, "Decline", decline).build())
             builder.addAction(Notification.Action.Builder(null, "Answer", answer).build())
         } else {
             builder.addAction(Notification.Action.Builder(null, "End call", hangup).build())
         }
-        if (ringing) {
-            // Android 14+ user/system may deny full-screen access; the system
-            // can still present the ordinary incoming-call notification.
-            val fullscreenAllowed = Build.VERSION.SDK_INT < 34 || notifications.canUseFullScreenIntent()
-            if (fullscreenAllowed) builder.setFullScreenIntent(open, true)
-        }
+        if (ringing && fullscreenAllowed) builder.setFullScreenIntent(open, true)
         try {
             notifications.notify(NOTIFICATION_ID, builder.build())
-        } catch (_: SecurityException) {
-            // A revoked notification permission should not crash Telecom.
-            // The system's own fallback behavior must be tested on devices.
+        } catch (_: RuntimeException) {
+            // A revoked permission, or a notification Android refuses, must never end the app during
+            // a call. The call screen and Telecom keep working without it.
+            android.util.Log.w("Dialer", "Android refused the call notification.")
         }
+    }
+
+    /** The saved contact on this call, or null when nobody may be named here. */
+    private fun callerFor(call: Call, token: String, ringing: Boolean): CallerFace? {
+        val shared = call.details?.handlePresentation == TelecomManager.PRESENTATION_ALLOWED
+        val number = call.details?.handle?.schemeSpecificPart.orEmpty()
+        if (shared && number.isNotBlank()) CallerFaces.request(this, token, number)
+        val unlocked = getSystemService(KeyguardManager::class.java)?.isKeyguardLocked == false
+        val named = CallPresentation.nameInNotification(unlocked, ringing, shared, CallLook(this).showWhenLocked)
+        return CallerFaces.face(token)?.takeIf { named && it.name != null }
     }
 
     private fun actionIntent(action: String, code: Int, token: String): PendingIntent =

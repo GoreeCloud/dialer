@@ -1,7 +1,7 @@
 # GoreeCloud Dialer
 
-**Internal document revision:** rev.2  
-**Last edited:** 2026-12-09T09:11:07-06:00
+**Internal document revision:** rev.3  
+**Last edited:** 2026-12-25T21:00:00-06:00
 
 Native, open-source Android phone application for the GoreeCloud family ecosystem, inspired by the usability of Samsung Phone and Google Phone without copying proprietary code or artwork.
 
@@ -87,7 +87,7 @@ When the Phone role is unavailable or not held, a user-confirmed ACTION_DIAL han
 
 ### 0.3.7-dev — private call presentation and audio control guards
 
-Incoming calls presented above the lock screen display a generic caller label, not a name, number, photo or initials; identity lookup requires an unlocked device and allowed Telecom presentation. Audio controls revalidate the current service and foreground call, current mute state and available route before acting. No automatic route change, new permission, or change to emergency routing. Physical lock-screen, Bluetooth and carrier acceptance remain pending.
+With Show who it is when locked turned off, incoming calls above the lock screen display a generic label, not a name, number, photo or initials. A withheld caller is never shown, locked or not. Audio controls revalidate the current service and foreground call, current mute state and available route before acting. No automatic route change, new permission, or change to emergency routing. Physical lock-screen, Bluetooth and carrier acceptance remain pending.
 
 ### Approved launcher provenance
 
@@ -96,3 +96,16 @@ The app icon is the Rotary dial, which the founder approved on December 25, 2026
 ### Interrupted offline directory recovery
 
 Recognizes Android AtomicFile legacy committed backups and lets Android restore them before AES-GCM authentication; ignores uncommitted replacement files. Disconnect checks that all snapshot remnants are removed. Synthetic instrumentation tests exercise restart recovery, partial replacement, and uncommitted-file rejection. No changes to network requests, credentials, or storage encryption.
+
+### 0.3.8-dev full-screen caller photos
+
+The call screen is new, after the drawings the founder approved on December 25, 2026. A caller's photo fills the screen while it rings and during the call. Without a photo, the person's color fills it; an unknown caller is gray. Mute, keypad, sound, hold, add call, merge, swap and end sit at the bottom.
+
+- **Photo quality:** for a contact saved on the phone, Dialer asks Android for the large photo and decodes it at the size of the screen. Photos from the family address book are only as good as Contacts saves them, today at most 384 pixels.
+- **Finding the caller:** the same number matches with and without the country code, using the phone's own country. Similar numbers never match, and two different people with one number show as the number.
+- **Locked phone:** name and photo show by default, and Settings, When someone calls turns that off. A withheld caller is never shown.
+- **Banner:** the call notification names a saved contact and shows the photo. It never does for a withheld or unknown caller, or against the locked-phone setting.
+- **Fixed:** on Android 12 and later the app stopped when a call was answered, because Android refused the notification for an ongoing call. That call now has an ordinary notification with an End button.
+- **Memory only:** what was looked up is kept for the live call and dropped when it ends. No new permission, no network request.
+
+Checked in CI with invented people: every state of the screen, and a simulated call on Android 15 and 16. Not checked: a real phone or carrier. Icons on this screen come from Keyline (MIT, notice in assets/licenses). Call recording is not part of this version.
