@@ -49,21 +49,16 @@ class InventedContactTest {
         // Android stores the photo in the background.
         var found: CallerFace? = null
         for (attempt in 1..20) {
-            val token = "test-$attempt"
-            instrumentation.runOnMainSync { CallerFaces.request(context, token, "+13125550142") }
-            for (wait in 1..10) {
-                Thread.sleep(100)
-                instrumentation.runOnMainSync { found = CallerFaces.face(token) }
-                if (found != null) break
-            }
+            found = CallerFaces.find(context, "+13125550142")
             if (found?.photo != null) break
             Thread.sleep(500)
         }
-        instrumentation.runOnMainSync { CallerFaces.retain(emptySet()) }
         val shown = requireNotNull(found) { "The contact was not found by its number" }
         assertEquals("Nora Field", shown.name)
         val size = requireNotNull(shown.photo) { "The contact's photo was not found" }
         android.util.Log.i("DialerTest", "Photo from Android: ${size.width} x ${size.height}")
+        // A similar number is somebody else.
+        assertNull(CallerFaces.find(context, "+17735550142"))
         assertTrue("${size.width} x ${size.height}", maxOf(size.width, size.height) > 384)
     }
 }

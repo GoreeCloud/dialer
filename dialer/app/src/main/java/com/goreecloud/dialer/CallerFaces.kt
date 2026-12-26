@@ -46,12 +46,11 @@ internal object CallerFaces {
     fun request(context: Context, token: String, number: String) {
         val app = context.applicationContext
         if (app.checkSelfPermission(Manifest.permission.READ_CONTACTS) != PackageManager.PERMISSION_GRANTED) return
-        val country = country(app)
-        val key = CallerNumber.key(number, country) ?: return
+        if (SpeedDialPolicy.number(number) == null) return
         val job = "$token/phone"
         if (!asked.add(job)) return
         val accepted = worker.post {
-            val found = runCatching { lookup(app, number, key, country) }.getOrNull()
+            val found = runCatching { find(app, number) }.getOrNull()
             main.post { if (job in asked && found != null) keep(token, found) }
         }
         if (!accepted) asked.remove(job)
@@ -84,7 +83,10 @@ internal object CallerFaces {
             .getOrNull()?.takeIf { it.length == 2 }
     }
 
-    private fun lookup(context: Context, number: String, key: String, country: String?): CallerFace? {
+    /** One read of the phone's contacts. Never on the main thread. */
+    fun find(context: Context, number: String): CallerFace? {
+        val country = country(context)
+        val key = CallerNumber.key(number, country) ?: return null
         val uri = Uri.withAppendedPath(ContactsContract.PhoneLookup.CONTENT_FILTER_URI, Uri.encode(number))
         val people = mutableListOf<Triple<Long, String, String?>>()
         context.contentResolver.query(uri, arrayOf(ContactsContract.PhoneLookup.CONTACT_ID,
