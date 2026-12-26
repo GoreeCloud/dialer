@@ -27,6 +27,7 @@ expect() {
     sleep 1
   done
   shot "failure-$step" || true
+  adb_target logcat -d -s AndroidRuntime:E | tail -40 >&2 || true
   printf 'Not on screen in %s: %s\n' "$step" "$missing" >&2
   printf '%s\n' "$xml" | tr '>' '\n' | grep -o 'text="[^"]\+"' | head -40 >&2 || true
   exit 1
