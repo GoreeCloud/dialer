@@ -1,5 +1,8 @@
 # GoreeCloud Dialer
 
+**Internal document revision:** rev.2  
+**Last edited:** 2026-12-09T09:11:07-06:00
+
 Native, open-source Android phone application for the GoreeCloud family ecosystem, inspired by the usability of Samsung Phone and Google Phone without copying proprietary code or artwork.
 
 **Development preview — not a certified emergency or primary phone replacement.**
@@ -14,7 +17,7 @@ Native, open-source Android phone application for the GoreeCloud family ecosyste
 
 ## Provenance
 
-Standalone source snapshot of the existing MIT-licensed GoreeCloud Android Defaults dialer at [414e407dc2002555e2dea840ef2af1291bf0a2cf](https://github.com/GoreeCloud/android-defaults/commit/414e407dc2002555e2dea840ef2af1291bf0a2cf). Upstream history and other applications are untouched. The shared [GoreeCloud UI 1.3.0](https://github.com/GoreeCloud/gc-ui/releases/tag/v1.3.0) library (MIT) is pinned by checksum. The standalone preview uses canonical Lagoon tokens for native Views and the Compose keypad tiles, call-history overview and privacy panel. The number editor, navigation and other screens remain native Views.
+Standalone source snapshot of the existing MIT-licensed GoreeCloud Android Defaults dialer at historical commit `414e407dc2002555e2dea840ef2af1291bf0a2cf`. That repository was deleted on December 12, 2026, so the commit can no longer be opened. The shared [GoreeCloud UI 1.3.0](https://github.com/GoreeCloud/gc-ui/releases/tag/v1.3.0) library (MIT) is pinned by checksum. The standalone preview uses canonical Lagoon tokens for native Views and the Compose keypad tiles, call-history overview and privacy panel. The number editor, navigation and other screens remain native Views.
 
 ## Roadmap
 
@@ -43,11 +46,13 @@ No server is necessary for the core app. Optional future integration requires se
 Consecutive visible exact-number calls of the same type and local calendar day are grouped; the overflow menu exposes the individual records. Withheld callers are never grouped. Settings subpages support Android Back.
 
 ### 0.2.6-dev Radicale directory
-Open Contacts → Radicale contacts (also in Settings). Enter the existing Radicale username and password directly in the app. Connect and Refresh explicitly read address books beneath the authenticated user's root at https://radicale.goreecloud.com. Contacts with phone numbers, multiple numbers, email, organization, title, favorites and supported embedded JPEG/PNG photos are available alongside Android contacts. Archived, trashed and group cards are excluded. Caller identification remains exact and local to loaded snapshots; no network request during calls or screening. Remote profiles are read-only and not inserted into Android Contacts. External image URIs are never fetched. The session is memory-only; Activity recreation or disconnect clears it. Android INTERNET permission is now required for this user-selected feature. No new server or contacts write permission.
+Open Contacts → Radicale contacts (also in Settings). Enter your own HTTPS CardDAV origin, username and password directly in the app. Connect and Refresh explicitly read address books beneath the authenticated user's root at that origin. Contacts with phone numbers, multiple numbers, email, organization, title, favorites and supported embedded JPEG/PNG photos are available alongside Android contacts. Archived, trashed and group cards are excluded. Caller identification remains exact and local to loaded snapshots; no network request during calls or screening. Remote profiles are read-only and not inserted into Android Contacts. External image URIs are never fetched. The session is memory-only; Activity recreation or disconnect clears it. Android INTERNET permission is now required for this user-selected feature. No new server or contacts write permission.
 
 Adapted read-only CardDAV and vCard/photo validation from GoreeCloud/contacts at e12901b3265ef8828a6b3448e2110de7d178ec5c under the same MIT copyright/license. No authenticated production contact data used in CI.
 
 ### 0.2.7-dev encrypted offline Radicale directory
+
+Isolation candidate: new encrypted snapshots use an authenticated version-2 envelope containing the exact normalized server origin. Old version-1 snapshots remain readable offline without returning saved passwords to the network session. There is no automatic migration, credential reuse or origin inference. Keep the old offline directory, explicitly erase it, or choose Connect safely and enter fresh credentials. Explicit Download and replace retains the old encrypted snapshot until a complete independent read and atomic encrypted save succeed; failed authentication, read, stale lease or save retains the old offline records. A successful replacement removes the previous local snapshot and never transfers its records or credentials. Automatic refresh remains off until opted in. Downgrading cannot read version-2 snapshots. Physical-device Keystore and migration acceptance remain required before release.
 The optional **Remember sign-in and contacts on this device** checkbox is off by default. On successful authenticated read, it encrypts the account credentials and bounded directory projection (including supported embedded photos) with Android Keystore AES-256-GCM in the app's no-backup directory. Restore is local only, with the saved timestamp; network reads still require Connect or Refresh. Disconnect and Clear Dialer local data delete the snapshot and key. An authentication failure clears the remembered session. No new permission, new backend, plaintext fallback, or background sync. Synthetic Android Keystore round-trip, ciphertext tamper and stale-write tests are included; physical and authenticated qualification remain required.
 
 ### 0.2.8-dev expanded Radicale browser
@@ -87,3 +92,7 @@ Incoming calls presented above the lock screen display a generic caller label, n
 ### Approved launcher provenance
 
 The app icon is the Rotary dial, which the founder approved on December 25, 2026. It replaces the white handset. The files are byte-identical to [brand-assets](https://github.com/GoreeCloud/brand-assets/tree/c8abbbf5974ee40a8816eb54b56fc8847cba1ff0/products/dialer), pinned in `dialer/brand-pin.json` (or `brand-pin.json` in the Android project), and offline CI checks them. There is no layer for Android's themed icons until a one-color version is approved. The small handset glyph on call buttons and notifications still comes from Google Material Icons, so the APK carries its Apache-2.0 license and notice in assets/licenses. No graphic license or trademark permission is given.
+
+### Interrupted offline directory recovery
+
+Recognizes Android AtomicFile legacy committed backups and lets Android restore them before AES-GCM authentication; ignores uncommitted replacement files. Disconnect checks that all snapshot remnants are removed. Synthetic instrumentation tests exercise restart recovery, partial replacement, and uncommitted-file rejection. No changes to network requests, credentials, or storage encryption.

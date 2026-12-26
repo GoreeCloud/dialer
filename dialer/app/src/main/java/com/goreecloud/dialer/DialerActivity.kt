@@ -48,7 +48,7 @@ import com.goreecloud.ui.material3.GoreeAccent
 
 /**
  * Native Android UI with a persistent floating bottom dock.
- * Optional Radicale reads use the fixed HTTPS contact server; no contact uploads.
+ * Optional Radicale reads use the HTTPS server the person enters; no contact uploads.
  */
 class DialerActivity : ComponentActivity() {
     private lateinit var root: LinearLayout
@@ -83,6 +83,8 @@ class DialerActivity : ComponentActivity() {
     private val remoteVault by lazy { RadicaleVault(applicationContext) }
     private var remoteLease = 0L
     private var rememberedLogin: Pair<String, String>? = null
+    private var legacyOfflineDirectory = false
+    private var pendingLegacyClient: RadicaleDirectory? = null
     private var remoteGeneration = 0L
     private var remoteLoading = false
     private val syncPrefs by lazy { getSharedPreferences("radicale_sync", MODE_PRIVATE) }
@@ -121,8 +123,11 @@ class DialerActivity : ComponentActivity() {
     private var recentsFailed = false
     private var recentsCancellation: CancellationSignal? = null
     private val recentsGeneration = RequestGeneration()
+    private var dtmfDialog: AlertDialog? = null
+    private var dtmfValid: (() -> Boolean)? = null
     private val refreshCalls: () -> Unit = {
         runOnUiThread {
+            if (dtmfValid?.invoke() == false) dtmfDialog?.dismiss()
             if (screen == "call" && CallSession.foreground() == null) screen = "keypad"
             render()
         }
@@ -244,6 +249,7 @@ class DialerActivity : ComponentActivity() {
 
     override fun onStop() {
         CallSession.stopObserving(refreshCalls)
+        dtmfDialog?.dismiss()
         super.onStop()
     }
 
@@ -282,6 +288,9 @@ class DialerActivity : ComponentActivity() {
         remoteContacts = emptyList()
         combinedPhotoIndex = emptyMap()
         combinedNameIndex = emptyMap()
+        pendingLegacyClient?.close()
+        pendingLegacyClient = null
+        RadicaleVault.invalidate(remoteLease)
         remoteWorker.shutdownNow()
         providerExecutor.shutdownNow()
         super.onDestroy()
@@ -508,7 +517,9 @@ class DialerActivity : ComponentActivity() {
             renderTelecomAccountSelection(call, body)
             return
         }
-        val ringing = call.state == Call.STATE_RINGING
+        val token = CallSession.token(call)
+        val renderedState = call.state
+        val ringing = renderedState == Call.STATE_RINGING
         // Respect the carrier/Telecom presentation flags, including withheld callers.
         val presentation = call.details.handlePresentation
         // Fail closed when keyguard state is unavailable. Do not resolve or
@@ -608,7 +619,11 @@ class DialerActivity : ComponentActivity() {
         if ((call.details.callCapabilities and Call.Details.CAPABILITY_HOLD) != 0 || call.state == Call.STATE_HOLDING) {
             controlGrid.addView(twoActions(
                 (if (call.state == Call.STATE_HOLDING) "Resume" else "Hold") to {
-                    if (call.state == Call.STATE_HOLDING) call.unhold() else call.hold()
+                    runCallControl(call, token, {
+                        CallControlPolicy.holdOrResume(renderedState, call.state, call.details.callCapabilities)
+                    }) {
+                        if (renderedState == Call.STATE_HOLDING) call.unhold() else call.hold()
+                    }
                 },
                 "Keypad (DTMF)" to { showDtmf(call, body) }
             ))
@@ -632,23 +647,45 @@ class DialerActivity : ComponentActivity() {
         val capabilities = call.details.callCapabilities
         if ((capabilities and Call.Details.CAPABILITY_MERGE_CONFERENCE) != 0) {
             body.addView(action("Merge conference", R.color.surface_tonal, R.color.text_main) {
-                call.mergeConference()
+                runCallControl(call, token, {
+                    CallControlPolicy.conference(call.state, call.details.callCapabilities, Call.Details.CAPABILITY_MERGE_CONFERENCE)
+                }) { call.mergeConference() }
             }.apply { topMargin(10) })
         }
         if ((capabilities and Call.Details.CAPABILITY_SWAP_CONFERENCE) != 0) {
             body.addView(action("Swap conference", R.color.surface_tonal, R.color.text_main) {
-                call.swapConference()
+                runCallControl(call, token, {
+                    CallControlPolicy.conference(call.state, call.details.callCapabilities, Call.Details.CAPABILITY_SWAP_CONFERENCE)
+                }) { call.swapConference() }
             }.apply { topMargin(10) })
         }
         if (CallSession.all().size > 1) {
             val other = CallSession.all().firstOrNull { it !== call && it.state == Call.STATE_HOLDING }
-            if (other != null) body.addView(action("Swap calls", R.color.surface_tonal, R.color.text_main) {
-                other.unhold()
-            }.apply { topMargin(10) })
+            if (other != null && renderedState == Call.STATE_ACTIVE) {
+                val otherToken = CallSession.token(other)
+                body.addView(action("Resume other call", R.color.surface_tonal, R.color.text_main) {
+                    runCallControl(call, token, {
+                        CallSession.callForToken(otherToken) === other &&
+                            CallControlPolicy.resumeOther(call.state, other.state)
+                    }) { other.unhold() }
+                }.apply { topMargin(10) })
+            }
         }
         body.addView(callAction("End call", R.color.negative, R.color.on_negative) {
             if (CallSession.all().any { it === call }) call.disconnect()
         }.apply { topMargin(22) })
+    }
+
+    private fun currentCallControl(call: Call, token: String?): Boolean =
+        CallSession.callForToken(token) === call && CallSession.foreground() === call
+
+    private fun runCallControl(call: Call, token: String?, allowed: () -> Boolean, operation: () -> Unit) {
+        if (!currentCallControl(call, token) || !allowed()) {
+            showError("The call or available controls changed. Try again.")
+            return
+        }
+        try { operation() }
+        catch (_: RuntimeException) { showError("Android could not complete this call action.") }
     }
 
     private fun currentAudioCall(service: PhoneInCallService, call: Call): Boolean =
@@ -727,8 +764,20 @@ class DialerActivity : ComponentActivity() {
     }
 
     private fun showDtmf(call: Call, body: LinearLayout) {
+        val token = CallSession.token(call)
+        fun valid() = currentCallControl(call, token) && CallControlPolicy.dtmf(call.state)
+        if (!body.isAttachedToWindow || !valid()) {
+            showError("In-call keypad is available only for the current active call.")
+            return
+        }
+        dtmfDialog?.dismiss()
         val handler = android.os.Handler(mainLooper)
         var pendingStop: Runnable? = null
+        fun stopTone() {
+            pendingStop?.let(handler::removeCallbacks)
+            pendingStop = null
+            if (CallSession.callForToken(token) === call) runCatching { call.stopDtmfTone() }
+        }
         val pad = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(10), dp(12), dp(10), dp(10))
@@ -737,13 +786,20 @@ class DialerActivity : ComponentActivity() {
             val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
             line.forEach { digit ->
                 val key = action(digit.toString(), R.color.surface_tonal, R.color.text_main) {
-                    // Cancel the previous stop so rapid digit entry cannot
-                    // truncate the new tone. Always stop on dialog dismissal.
-                    pendingStop?.let(handler::removeCallbacks)
-                    call.playDtmfTone(digit)
-                    val stop = Runnable { call.stopDtmfTone() }
-                    pendingStop = stop
-                    handler.postDelayed(stop, 180L)
+                    if (!valid()) {
+                        dtmfDialog?.dismiss()
+                    } else {
+                        stopTone()
+                        try {
+                            call.playDtmfTone(digit)
+                            val stop = Runnable { stopTone() }
+                            pendingStop = stop
+                            handler.postDelayed(stop, 180L)
+                        } catch (_: RuntimeException) {
+                            stopTone()
+                            showError("Android could not send the keypad tone.")
+                        }
+                    }
                 }
                 key.contentDescription = "Send DTMF " + digit
                 row.addView(key, LinearLayout.LayoutParams(0, dp(58), 1f).apply {
@@ -752,17 +808,21 @@ class DialerActivity : ComponentActivity() {
             }
             pad.addView(row)
         }
-        AlertDialog.Builder(this)
+        val dialog = AlertDialog.Builder(this)
             .setTitle("In-call keypad")
             .setView(pad)
             .setNegativeButton("Close", null)
             .create()
-            .apply {
-                setOnDismissListener {
-                    pendingStop?.let(handler::removeCallbacks)
-                    call.stopDtmfTone()
-                }
-            }.show()
+        dtmfDialog = dialog
+        dtmfValid = ::valid
+        dialog.setOnDismissListener {
+            stopTone()
+            if (dtmfDialog === dialog) {
+                dtmfDialog = null
+                dtmfValid = null
+            }
+        }
+        dialog.show()
     }
 
     private fun renderRecents(body: LinearLayout) {
@@ -916,40 +976,74 @@ class DialerActivity : ComponentActivity() {
     }
 
     private fun renderContacts(body: LinearLayout) {
-        val contactTools = LinearLayout(this).apply {
-            orientation = if (resources.configuration.fontScale >= 1.3f) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-        }
-        contactTools.addView(compactAction("+  Create contact", true) { createContact(null) }, controlParams(contactTools, true))
-        contactTools.addView(compactAction("Open Contacts", false) { openGoreeCloudContacts() }.apply {
-            contentDescription = "Open GoreeCloud Contacts"
-        }, controlParams(contactTools, false))
-        body.addView(contactTools)
-        body.addView(settingsRow("Radicale contacts", remoteStatus) { showRadicaleOptions() }.apply { topMargin(6) })
-        if (!allowed(Manifest.permission.READ_CONTACTS)) {
-            permissionCard(body,
-                "Contacts stay on your device. Allow access to search and call Android contacts, or connect Radicale above.",
-                Manifest.permission.READ_CONTACTS, 201)
-        }
         val all = availableContacts()
         val books = all.mapNotNull { it.remote }.filter { it.bookId.isNotBlank() }
             .distinctBy { it.bookId }.sortedBy { it.bookName.lowercase(java.util.Locale.ROOT) }
         if (contactBookFilter != null && contactBookFilter != "" && books.none { it.bookId == contactBookFilter }) contactBookFilter = null
-        if (remoteContacts.isNotEmpty()) {
-            val bookTitle = when (contactBookFilter) {
-                null -> "All sources"
-                "" -> "Android contacts"
-                else -> books.firstOrNull { it.bookId == contactBookFilter }?.bookName ?: "All sources"
+        val bookTitle = when (contactBookFilter) {
+            null -> "All sources"
+            "" -> "Android contacts"
+            else -> books.firstOrNull { it.bookId == contactBookFilter }?.bookName ?: "All sources"
+        }
+        val toolbar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val viewTitle = if (favoritesOnly) "Favorites" else "All contacts"
+        toolbar.addView(compactAction("$viewTitle ▾", false) {
+            AlertDialog.Builder(this).setTitle("Contact view")
+                .setSingleChoiceItems(arrayOf("All contacts", "Favorites"), if (favoritesOnly) 1 else 0) { dialog, index ->
+                    favoritesOnly = index == 1
+                    contactLetter = null; contactLimit = ContactNavigation.PAGE
+                    dialog.dismiss(); render()
+                }.setNegativeButton("Cancel", null).show()
+        }.apply {
+            contentDescription = "Contact view, $viewTitle selected"
+            minimumWidth = 0
+        }, LinearLayout.LayoutParams(0, -2, 1f).apply { marginEnd = dp(6) })
+        toolbar.addView(compactAction("+", true) { createContact(null) }.apply {
+            contentDescription = "Create contact"
+            minWidth = 0; minimumWidth = 0
+            textSize = 22f
+            setPadding(0, 0, 0, 0)
+        }, LinearLayout.LayoutParams(dp(48), -2).apply { marginEnd = dp(6) })
+        val more = compactAction("⋮", false) {}.apply {
+            contentDescription = "More contact actions"
+            minWidth = 0; minimumWidth = 0
+            textSize = 22f
+            setPadding(0, 0, 0, 0)
+            setOnClickListener { anchor ->
+                PopupMenu(this@DialerActivity, anchor).apply {
+                    menu.add(0, 0, 0, "Open GoreeCloud Contacts")
+                    if (remoteContacts.isNotEmpty()) menu.add(0, 1, 1, "Address book: $bookTitle")
+                    setOnMenuItemClickListener { item ->
+                        when (item.itemId) {
+                            0 -> { openGoreeCloudContacts(); true }
+                            1 -> {
+                                val ids = listOf<String?>(null, "") + books.map { it.bookId }
+                                val labels = listOf("All sources", "Android contacts") + books.map { it.bookName + " · Radicale" }
+                                AlertDialog.Builder(this@DialerActivity).setTitle("Show contacts from")
+                                    .setSingleChoiceItems(labels.toTypedArray(), ids.indexOf(contactBookFilter)) { dialog, index ->
+                                        contactBookFilter = ids[index]; contactLetter = null; contactLimit = ContactNavigation.PAGE
+                                        dialog.dismiss(); render()
+                                    }.setNegativeButton("Cancel", null).show()
+                                true
+                            }
+                            else -> false
+                        }
+                    }
+                }.show()
             }
-            body.addView(action("Address book: $bookTitle", R.color.surface_tonal, R.color.text_main) {
-                val ids = listOf<String?>(null, "") + books.map { it.bookId }
-                val labels = listOf("All sources", "Android contacts") + books.map { it.bookName + " · Radicale" }
-                AlertDialog.Builder(this).setTitle("Show contacts from")
-                    .setSingleChoiceItems(labels.toTypedArray(), ids.indexOf(contactBookFilter)) { dialog, index ->
-                        contactBookFilter = ids[index]; contactLetter = null; contactLimit = ContactNavigation.PAGE
-                        dialog.dismiss(); render()
-                    }.setNegativeButton("Cancel", null).show()
-            })
+        }
+        toolbar.addView(more, LinearLayout.LayoutParams(dp(48), -2))
+        body.addView(toolbar)
+        if (remoteContacts.isNotEmpty() && contactBookFilter != null) {
+            body.addView(label("Source: $bookTitle", 12f, R.color.text_soft))
+        }
+        if (!allowed(Manifest.permission.READ_CONTACTS)) {
+            permissionCard(body,
+                "Contacts stay on your device. Allow access to search and call Android contacts, or connect Radicale in Settings.",
+                Manifest.permission.READ_CONTACTS, 201)
         }
         if (allowed(Manifest.permission.READ_CONTACTS) && contacts == null) {
             body.addView(label("Loading Android contacts…", 15f, R.color.text_soft))
@@ -961,21 +1055,6 @@ class DialerActivity : ComponentActivity() {
                 retryContactsRead()
             })
         }
-        val filterRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        listOf(false to "All contacts", true to "Favorites").forEach { (onlySaved, title) ->
-            val selected = favoritesOnly == onlySaved
-            val chip = action(title, if (selected) R.color.brand else R.color.surface_tonal,
-                if (selected) R.color.on_brand else R.color.text_main) {
-                favoritesOnly = onlySaved
-                contactLetter = null; contactLimit = ContactNavigation.PAGE
-                render()
-            }.apply {
-                isSelected = selected
-                contentDescription = title + if (selected) ", selected" else ""
-            }
-            filterRow.addView(chip, LinearLayout.LayoutParams(0, -2, 1f).apply { marginEnd = dp(4) })
-        }
-        body.addView(filterRow)
 
         val search = EditText(this).apply {
             styleEditor(this)
@@ -993,7 +1072,9 @@ class DialerActivity : ComponentActivity() {
             gravity = Gravity.CENTER_VERTICAL
         }
         searchRow.addView(search, controlParams(searchRow, true))
-        searchRow.addView(alphabet, controlParams(searchRow, false))
+        alphabet.minWidth = 0; alphabet.minimumWidth = 0
+        searchRow.addView(alphabet, if (searchRow.orientation == LinearLayout.VERTICAL) controlParams(searchRow, false)
+            else LinearLayout.LayoutParams(-2, -2))
         body.addView(searchRow)
         val results = column(8).apply { setPadding(0, 0, 0, 0) }
         body.addView(results)
@@ -1043,7 +1124,7 @@ class DialerActivity : ComponentActivity() {
             if (found.isEmpty()) {
                 results.addView(emptyState(R.drawable.nav_contacts,
                     if (favoritesOnly) "No matching favorites" else "No matching contacts",
-                    if (favoritesOnly) "Choose All contacts to browse your directory." else "Search another name or connect a contact source."))
+                    if (favoritesOnly) "Choose All contacts in the view selector." else "Search another name or connect a contact source in Settings."))
             }
             var lastSection = ""
             found.forEach { entry ->
@@ -1070,7 +1151,7 @@ class DialerActivity : ComponentActivity() {
                 val numberLabel = if ((entry.remote?.phones?.size ?: 0) > 1) "${entry.remote!!.phones.size} phone numbers" else entry.number.takeIf { it.isNotBlank() }
                 val subtitle = listOfNotNull(numberLabel,
                     entry.remote?.organization?.takeIf { it.isNotBlank() },
-                    entry.remote?.let { it.bookName.ifBlank { "Radicale" } },
+                    if (entry.remote != null && linkedId == null) "Radicale" else null,
                     if (linkedId != null) "Also on Android" else null,
                     if (selected) "Favorite" else null).joinToString(" · ")
                 results.addView(personRow(entry.name, subtitle, initials(entry.name), R.color.brand,
@@ -1110,7 +1191,10 @@ class DialerActivity : ComponentActivity() {
             spaceChildren(info, 8)
             body.addView(info)
             val categories = column(8).apply { background = rounded(R.color.surface, 18) }
-            categories.addView(settingsRow("Radicale contacts", remoteStatus) { showRadicaleOptions() })
+            categories.addView(settingsRow("Radicale contacts", remoteStatus) {
+                radicaleReturnScreen = "settings"
+                settingsSection = "radicale"; render()
+            })
             categories.addView(separator())
             categories.addView(settingsRow("Calling", "Speed dial, SIM and voicemail") { settingsSection = "phone"; render() })
             categories.addView(separator())
@@ -1122,7 +1206,7 @@ class DialerActivity : ComponentActivity() {
             body.addView(categories)
             return
         }
-        val back = action(if (settingsSection == "radicale" && radicaleReturnScreen == "contacts") "‹  Contacts" else "‹  Settings",
+        val back = action("‹  Settings",
             R.color.canvas, R.color.brand) {
             if (settingsSection == "radicale") leaveRadicaleSettings()
             else { settingsSection = ""; render() }
@@ -1276,6 +1360,9 @@ class DialerActivity : ComponentActivity() {
         remoteClient = null
         rememberedLogin = null
         remoteLoading = false
+        legacyOfflineDirectory = false
+        pendingLegacyClient?.close()
+        pendingLegacyClient = null
         val cleared = runCatching { remoteVault.clear() }.isSuccess
         remoteLease = RadicaleVault.lease()
         remoteContacts = emptyList()
@@ -1296,10 +1383,23 @@ class DialerActivity : ComponentActivity() {
         }
         if (remoteClient == null) {
             if (remoteVault.exists()) {
-                AlertDialog.Builder(this).setTitle("Saved Radicale session")
-                    .setMessage("The saved session is unavailable. Erase it before connecting again.")
-                    .setPositiveButton("Erase saved session") { _, _ -> disconnectRadicale(); render() }
-                    .setNegativeButton("Cancel", null).show()
+                if (legacyOfflineDirectory) {
+                    AlertDialog.Builder(this).setTitle("Saved offline directory")
+                        .setMessage("Keep your offline contacts, or connect with fresh credentials. The old encrypted directory is retained until a fresh download and encrypted save succeed. Old records are never uploaded or merged into another server.")
+                        .setPositiveButton("Connect safely") { _, _ -> showRadicaleLogin(replaceLegacy = true) }
+                        .setNeutralButton("Erase saved session") { _, _ ->
+                            AlertDialog.Builder(this).setTitle("Erase offline contacts?")
+                                .setMessage("This erases the saved local directory. The server is unchanged.")
+                                .setPositiveButton("Erase") { _, _ -> disconnectRadicale(); render() }
+                                .setNegativeButton("Cancel", null).show()
+                        }
+                        .setNegativeButton("Keep offline", null).show()
+                } else {
+                    AlertDialog.Builder(this).setTitle("Saved Radicale session")
+                        .setMessage("The saved session is unavailable. Erase it before connecting again.")
+                        .setPositiveButton("Erase saved session") { _, _ -> disconnectRadicale(); render() }
+                        .setNegativeButton("Cancel", null).show()
+                }
             } else showRadicaleLogin()
             return
         }
@@ -1312,7 +1412,7 @@ class DialerActivity : ComponentActivity() {
     }
 
     private fun leaveRadicaleSettings() {
-        screen = radicaleReturnScreen
+        screen = "settings"
         settingsSection = ""
         render()
     }
@@ -1321,14 +1421,21 @@ class DialerActivity : ComponentActivity() {
         body.addView(label("Radicale contacts", 21f, R.color.text_main, true))
         val status = column(14).apply { background = rounded(R.color.surface, 20) }
         status.addView(label(remoteStatus, 16f, R.color.text_main, true))
-        status.addView(label("radicale.goreecloud.com · Read-only", 13f, R.color.text_soft))
+        status.addView(label((remoteClient?.serverOrigin ?: "Offline only") + " · Read-only", 13f, R.color.text_soft))
         val stamp = if (lastRadicaleSuccess > 0L) java.text.DateFormat.getDateTimeInstance().format(java.util.Date(lastRadicaleSuccess)) else "Not yet"
         status.addView(label("Last successful refresh: $stamp", 13f, R.color.text_soft))
-        status.addView(action("Refresh contacts", R.color.brand, R.color.on_brand) {
+        val connectionAction = when {
+            remoteLoading -> "Opening contacts…"
+            remoteClient != null -> "Refresh contacts"
+            remoteVault.exists() -> "Manage saved session"
+            else -> "Connect Radicale"
+        }
+        status.addView(action(connectionAction, R.color.brand, R.color.on_brand) {
             if (!remoteLoading && remoteClient != null) refreshRadicale() else showRadicaleOptions()
         }.apply { isEnabled = !remoteLoading })
         spaceChildren(status, 8)
         body.addView(status)
+        if (remoteClient == null) return
         val options = column(12).apply { background = rounded(R.color.surface, 20) }
         options.addView(label("Synchronization", 17f, R.color.text_main, true))
         val auto = android.widget.CheckBox(this).apply {
@@ -1397,8 +1504,13 @@ class DialerActivity : ComponentActivity() {
         dialog.show()
     }
 
-    private fun showRadicaleLogin() {
+    private fun showRadicaleLogin(replaceLegacy: Boolean = false) {
         val fields = column(12)
+        val server = EditText(this).apply {
+            hint = "HTTPS CardDAV server"; setSingleLine(true); styleEditor(this)
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_URI
+            importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO
+        }
         val user = EditText(this).apply {
             hint = "Radicale username"; setSingleLine(true); styleEditor(this)
             inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
@@ -1411,18 +1523,22 @@ class DialerActivity : ComponentActivity() {
         }
         val remember = android.widget.CheckBox(this).apply {
             text = "Remember sign-in and contacts on this device"
-            isChecked = false
+            isChecked = replaceLegacy
+            isEnabled = !replaceLegacy
         }
-        fields.addView(user); fields.addView(password); fields.addView(remember)
+        fields.addView(server); fields.addView(user); fields.addView(password); fields.addView(remember)
         AlertDialog.Builder(this).setTitle("Connect Radicale")
-            .setMessage("Read your address books and embedded photos from radicale.goreecloud.com over HTTPS. No contact edits or uploads. By default, credentials and contacts stay in memory. Enable Remember to encrypt credentials and the last successful directory on this device for offline access. Disconnect clears them.")
+            .setMessage(if (replaceLegacy) "Use fresh credentials for your chosen HTTPS server. This explicitly replaces the old offline directory only after a complete new read and encrypted save succeed. Old contacts and passwords are never sent or merged. Cancel or failure keeps your old offline contacts." else "Read your address books and embedded photos from your explicitly configured HTTPS CardDAV server. No contact edits or uploads. By default, credentials and contacts stay in memory. Enable Remember to encrypt credentials and the last successful directory on this device for offline access. Disconnect clears them.")
             .setView(fields)
-            .setPositiveButton("Connect") { _, _ ->
+            .setPositiveButton(if (replaceLegacy) "Download and replace" else "Connect") { _, _ ->
+                val origin = runCatching { RadicaleOrigin.parse(server.text.toString()) }.getOrNull()
                 val name = user.text.toString().trim()
                 val secret = password.text.toString()
                 password.text.clear()
-                if (!RadicaleDirectory.validUser(name) || secret.isEmpty() || secret.length > 512) {
-                    showError("Enter a supported Radicale username and password.")
+                if (origin == null || !RadicaleDirectory.validUser(name) || secret.isEmpty() || secret.length > 512) {
+                    showError("Enter your HTTPS server origin and a supported username and password.")
+                } else if (replaceLegacy) {
+                    reconnectLegacyDirectory(origin, name, secret)
                 } else {
                     disconnectRadicale()
                     if (remoteVault.exists()) {
@@ -1430,13 +1546,78 @@ class DialerActivity : ComponentActivity() {
                         return@setPositiveButton
                     }
                     rememberedLogin = if (remember.isChecked) name to secret else null
-                    remoteClient = RadicaleDirectory(name, secret)
+                    remoteClient = RadicaleDirectory(origin, name, secret)
                     refreshRadicale()
                 }
             }.setNegativeButton("Cancel", null).create().apply {
                 window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
                 setOnDismissListener { password.text.clear() }
             }.show()
+    }
+
+    private fun reconnectLegacyDirectory(origin: String, user: String, password: String) {
+        if (!legacyOfflineDirectory || remoteLoading || remoteClient != null) return
+        // Persist the opt-out before any replacement can commit. An Activity/process
+        // death after the encrypted write must not revive the legacy auto-refresh flag.
+        if (!syncPrefs.edit().remove("enabled").commit()) {
+            showError("Could not disable previous automatic refresh. Offline contacts retained.")
+            return
+        }
+        val freshClient = RadicaleDirectory(origin, user, password)
+        pendingLegacyClient = freshClient
+        val generation = ++remoteGeneration
+        val lease = remoteLease
+        remoteLoading = true
+        remoteStatus = "Reading replacement directory · old contacts retained"
+        render()
+        val accepted = remoteWorker.post {
+            val result = runCatching {
+                // A fresh, independent read: never reuse the old book scope or records.
+                val directory = freshClient.read(null)
+                val rows = projectRadicale(directory.cards)
+                val stamp = System.currentTimeMillis()
+                check(remoteVault.replaceLegacy(lease, RadicaleVault.Session(user, password,
+                    directory.cards, stamp, null, directory.books, freshClient.serverOrigin)))
+                Triple(directory.books, rows, stamp)
+            }
+            runOnUiThread {
+                if (generation != remoteGeneration || isFinishing || isDestroyed) {
+                    freshClient.close()
+                    return@runOnUiThread
+                }
+                pendingLegacyClient = null
+                remoteLoading = false
+                if (result.isSuccess) {
+                    val (books, rows, stamp) = result.getOrThrow()
+                    remoteClient = freshClient
+                    rememberedLogin = user to password
+                    legacyOfflineDirectory = false
+                    nextRadicaleRefresh = 0L
+                    lastRadicaleSuccess = stamp
+                    syncBooks = null
+                    discoveredBooks = books
+                    remoteContacts = rows
+                    contactBookFilter = null
+                    selectedProfile = null
+                    if (screen == "profile") screen = "contacts"
+                    contactLetter = null
+                    contactLimit = ContactNavigation.PAGE
+                    remoteStatus = "Connected · replacement saved offline"
+                } else {
+                    freshClient.close()
+                    remoteStatus = "Replacement failed · previous offline contacts retained"
+                }
+                rebuildContactIndex()
+                render()
+            }
+        }
+        if (!accepted) {
+            freshClient.close()
+            pendingLegacyClient = null
+            remoteLoading = false
+            remoteStatus = "Directory worker busy · previous offline contacts retained"
+            render()
+        }
     }
 
     private fun projectRadicale(cards: List<RadicaleCard>): List<Contact> {
@@ -1472,17 +1653,19 @@ class DialerActivity : ComponentActivity() {
                 val restored = result.getOrNull()
                 if (restored != null) {
                     val (session, rows) = restored
-                    rememberedLogin = session.user to session.password
+                    val origin = session.origin
+                    legacyOfflineDirectory = origin == null
+                    rememberedLogin = if (origin != null) session.user to session.password else null
                     syncBooks = session.selectedBooks
                     discoveredBooks = session.books
                     lastRadicaleSuccess = session.savedAt
                     nextRadicaleRefresh = RadicaleRefreshPolicy.afterRestore(android.os.SystemClock.elapsedRealtime(),
                         System.currentTimeMillis(), session.savedAt)
-                    remoteClient = RadicaleDirectory(session.user, session.password)
+                    remoteClient = if (origin != null) RadicaleDirectory(origin, session.user, session.password) else null
                     remoteContacts = rows
                     val stamp = java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.SHORT, java.text.DateFormat.SHORT)
                         .format(java.util.Date(session.savedAt))
-                    remoteStatus = "Offline contacts · saved $stamp"
+                    remoteStatus = if (legacyOfflineDirectory) "Legacy offline contacts · reconnect requires new sign-in" else "Offline contacts · saved $stamp"
                 } else remoteStatus = "Saved session unavailable · erase or reconnect"
                 rebuildContactIndex()
                 if (screen == "keypad" && currentFocus is EditText) refreshKeypadSuggestions?.invoke()
@@ -1512,7 +1695,7 @@ class DialerActivity : ComponentActivity() {
                 if (login != null) {
                     saveFailed = runCatching {
                         check(remoteVault.write(lease, RadicaleVault.Session(login.first, login.second, cards, System.currentTimeMillis(),
-                            requestedScope, directory.books)))
+                            requestedScope, directory.books, client.serverOrigin)))
                     }.isFailure
                 }
                 if (saveFailed && requestedScope != previousScope) error("Scope cache update failed")
@@ -2389,7 +2572,7 @@ class DialerActivity : ComponentActivity() {
 
     private fun initials(name: String): String =
         name.trim().split(Regex("\\s+")).filter { it.isNotBlank() }.take(2)
-            .mapNotNull { it.firstOrNull()?.uppercaseChar() }.joinToString("").ifBlank { "?" }
+            .mapNotNull { word -> word.firstOrNull { it.isLetterOrDigit() }?.uppercaseChar() }.joinToString("").ifBlank { "?" }
 
     private fun separator() = View(this).apply {
         setBackgroundColor(color(R.color.outline))
