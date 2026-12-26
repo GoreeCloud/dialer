@@ -8,7 +8,7 @@ An independently buildable **native Kotlin Android** phone app in the dedicated 
 - `InCallService` integration, Android 12+ native `CallStyle` notifications (legacy notifications on Android 8–11), call-specific notification action tokens, Android Telecom foreground requests, answer/reject/end, mute, supported audio-output routes, hold/resume, and DTMF.
 - Optional, on-device contacts and T9/number search, contact-provider creation hand-off, contact calling/SMS, and local recent-call number search with All/Missed/Incoming/Outgoing/Declined filters (last 150 accessible records).
 - Contacts and Call Log provider queries use a serial background executor, cancellation signals, loading/error states, permission rechecks and request-generation guards to prevent stale Activity callbacks. No raw provider results are written to persistent app storage.
-- Telecom/CallLog presentation flags are respected for private/withheld caller IDs. No caller number or contact name is included in call notifications.
+- Telecom/CallLog presentation flags are respected for private/withheld caller IDs. Call notifications name a saved contact only as described under 0.3.8-dev, and never contain a number.
 - Light/dark app-local GoreeCloud UI semantic mappings, touch-friendly native controls, labels, and in-call state handling.
 - GoreeShield: no Internet or trackers, no recording, no background contact uploads, opt-in runtime access to contacts/call history, cloud/transfer backup exclusion.
 - Wardveil: signature/system-bound `BIND_INCALL_SERVICE`, non-exported notification receiver, input normalization, and no direct user-data network egress.
@@ -208,7 +208,7 @@ fallback, contact export, write permission, or background refresh. A shared
 lease prevents delayed writes from superseded Activity instances or sign-out.
 Keystore access depends on the device and Android user; no device-credential
 prompt is imposed so saved callers can be resolved after app startup. Remote
-photos remain hidden on locked in-call UI. A lost/unavailable key requires
+photos follow the locked-phone setting in the call UI. A lost/unavailable key requires
 erasing the saved session and connecting again. Android test code covers
 round-trip, ciphertext confidentiality checks, tamper detection, lease
 invalidation and erasure using synthetic records only.
@@ -287,7 +287,7 @@ When the Phone role is unavailable or not held, a user-confirmed ACTION_DIAL han
 
 ### 0.3.7-dev — private call presentation and audio control guards
 
-Incoming calls presented above the lock screen display a generic caller label, not a name, number, photo or initials; identity lookup requires an unlocked device and allowed Telecom presentation. Audio controls revalidate the current service and foreground call, current mute state and available route before acting. No automatic route change, new permission, or change to emergency routing. Physical lock-screen, Bluetooth and carrier acceptance remain pending.
+With Show who it is when locked turned off, incoming calls above the lock screen display a generic label, not a name, number, photo or initials. A withheld caller is never shown, locked or not. Audio controls revalidate the current service and foreground call, current mute state and available route before acting. No automatic route change, new permission, or change to emergency routing. Physical lock-screen, Bluetooth and carrier acceptance remain pending.
 
 ### Approved launcher provenance
 
@@ -296,3 +296,16 @@ The app icon is the Rotary dial, which the founder approved on December 25, 2026
 ### Interrupted offline directory recovery
 
 Recognizes Android AtomicFile legacy committed backups and lets Android restore them before AES-GCM authentication; ignores uncommitted replacement files. Disconnect checks that all snapshot remnants are removed. Synthetic instrumentation tests exercise restart recovery, partial replacement, and uncommitted-file rejection. No changes to network requests, credentials, or storage encryption.
+
+### 0.3.8-dev full-screen caller photos
+
+The call screen is new, after the drawings the founder approved on December 25, 2026. A caller's photo fills the screen while it rings and during the call. Without a photo, the person's color fills it; an unknown caller is gray. Mute, keypad, sound, hold, add call, merge, swap and end sit at the bottom.
+
+- **Photo quality:** for a contact saved on the phone, Dialer asks Android for the large photo and decodes it at the size of the screen. Photos from the family address book are only as good as Contacts saves them, today at most 384 pixels.
+- **Finding the caller:** the same number matches with and without the country code, using the phone's own country. Similar numbers never match, and two different people with one number show as the number.
+- **Locked phone:** name and photo show by default, and Settings, When someone calls turns that off. A withheld caller is never shown.
+- **Banner:** the call notification names a saved contact and shows the photo. It never does for a withheld or unknown caller, or against the locked-phone setting.
+- **Fixed:** on Android 12 and later the app stopped when a call was answered, because Android refused the notification for an ongoing call. That call now has an ordinary notification with an End button.
+- **Memory only:** what was looked up is kept for the live call and dropped when it ends. No new permission, no network request.
+
+Checked in CI with invented people: every state of the screen, and a simulated call on Android 15 and 16. Not checked: a real phone or carrier. Icons on this screen come from Keyline (MIT, notice in assets/licenses). Call recording is not part of this version.

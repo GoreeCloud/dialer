@@ -94,6 +94,7 @@ object CallSession {
             handler.post { changed() }
             return
         }
+        CallerFaces.retain(calls.mapNotNull { tokens.token(it) }.toSet())
         listeners.toList().forEach { it() }
         service?.refreshNotification()
     }
