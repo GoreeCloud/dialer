@@ -51,7 +51,7 @@ ensure_rendered_keypad() {
     if adb_target shell uiautomator dump /sdcard/window.xml >/dev/null 2>&1; then
       xml="$(adb_target shell cat /sdcard/window.xml 2>/dev/null || true)"
     fi
-    if [[ "$xml" == *"Type a name or a number"* && "$xml" == *"Place phone call"* ]]; then
+    if [[ "$xml" == *"Phone number"* && "$xml" == *"Place phone call"* ]]; then
       sleep 1
       return 0
     fi
