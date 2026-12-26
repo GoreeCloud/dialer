@@ -48,7 +48,7 @@ import com.goreecloud.ui.material3.GoreeAccent
 
 /**
  * Native Android UI with a persistent floating bottom dock.
- * Optional Radicale reads use the fixed HTTPS contact server; no contact uploads.
+ * Optional Radicale reads use the HTTPS server the person enters; no contact uploads.
  */
 class DialerActivity : ComponentActivity() {
     private lateinit var root: LinearLayout

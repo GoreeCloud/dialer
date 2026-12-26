@@ -117,7 +117,7 @@ class DialerRuntimeSmokeTest {
                     view.contentDescription?.toString()?.startsWith("Radicale contacts, ") == true && view.isClickable
                 }
                 radicale.performClick()
-                assertTrue(textExists(root, "radicale.goreecloud.com · Read-only"))
+                assertTrue(textExists(root, "Offline only · Read-only"))
                 assertTrue(button(root, "‹  Settings").isClickable)
                 assertTrue(descendants(root).filterIsInstance<Button>().any {
                     it.text.toString() in setOf("Connect Radicale", "Refresh contacts", "Manage saved session", "Opening contacts…")
