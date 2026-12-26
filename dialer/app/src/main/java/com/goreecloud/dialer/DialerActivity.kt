@@ -266,6 +266,8 @@ class DialerActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         CallSession.observe(refreshCalls)
+        // Opening Dialer while the phone rings means wanting that call, not the last page.
+        if (CallSession.foreground()?.state == Call.STATE_RINGING) screen = "call"
         render()
     }
 

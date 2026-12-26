@@ -97,7 +97,8 @@ sleep 1
 shot banner; colors banner
 
 # 3. The same call in full screen, answered, used and ended with our own buttons.
-adb_target shell am start -n "$package/.DialerActivity" --ez com.goreecloud.dialer.extra.CALL_SCREEN true >/dev/null
+# Opened from the launcher, as a person would, while it still rings.
+adb_target shell am start -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -n "$package/.DialerActivity" >/dev/null
 expect ringing "Nora Field" "Incoming call" "Answer"
 sleep 1; shot ringing; colors ringing --photo
 tap Answer
