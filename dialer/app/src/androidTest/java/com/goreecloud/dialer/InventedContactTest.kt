@@ -46,11 +46,11 @@ class InventedContactTest {
             requireNotNull(resolver.openAssetFileDescriptor(photo, "rw")).use { file -> file.createOutputStream().use { it.write(face) } }
         } finally { instrumentation.uiAutomation.dropShellPermissionIdentity() }
 
-        // Android stores the photo in the background.
+        // Android stores the photo in the background, a small one first. Wait for the large one.
         var found: CallerFace? = null
         for (attempt in 1..20) {
             found = CallerFaces.find(context, "+13125550142")
-            if (found?.photo != null) break
+            if (found?.photo?.let { maxOf(it.width, it.height) > 384 } == true) break
             Thread.sleep(500)
         }
         val shown = requireNotNull(found) { "The contact was not found by its number" }
