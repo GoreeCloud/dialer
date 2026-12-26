@@ -56,7 +56,7 @@ for permission in READ_CONTACTS READ_CALL_LOG CALL_PHONE READ_PHONE_STATE; do
 done
 if (( api >= 33 )); then adb_target shell pm grant "$package" android.permission.POST_NOTIFICATIONS; fi
 adb_target shell cmd role add-role-holder android.app.role.DIALER "$package"
-adb_target shell cmd role get-role-holders android.app.role.DIALER | grep -q "$package"
+[[ "$(adb_target shell cmd role get-role-holders android.app.role.DIALER)" == *"$package"* ]]
 
 # Saves the invented contact, and checks that a lookup finds the large photo.
 adb_target logcat -c
@@ -104,8 +104,14 @@ sleep 1; shot ringing; colors ringing --photo
 tap Answer
 expect active "Nora Field" "Mute" "End call"
 sleep 2; shot active; colors active --photo
-adb_target shell dumpsys notification --noredact | tr -d '\r' | sed -n "/NotificationRecord.*pkg=$package /,/NotificationRecord.*pkg=/p" |
-  grep -q 'End call' || { printf 'The running call has no notification with End call.\n' >&2; exit 1; }
+# Read everything first: with pipefail, a grep that stops early makes a match look like a failure.
+running="$(adb_target shell dumpsys notification --noredact | tr -d '\r' | sed -n "/NotificationRecord.*pkg=$package /,/NotificationRecord.*pkg=/p")"
+if [[ "$running" != *"End call"* ]]; then
+  printf 'The running call has no notification with End call.\n' >&2
+  head -c 3000 <<< "$running" >&2
+  adb_target logcat -d -s Dialer:W | tail -5 >&2
+  exit 1
+fi
 printf 'The running call has a notification with End call\n'
 tap "Keypad"
 expect keypad "Hide keypad"
@@ -115,8 +121,9 @@ expect back "End call"
 tap "End call"
 for _ in {1..10}; do
   if [[ "$(tree)" != *"End call"* ]]; then
-    if adb_target logcat -d -s AndroidRuntime:E | grep -q "Process: $package"; then
-      adb_target logcat -d -s AndroidRuntime:E | tail -40 >&2
+    crashes="$(adb_target logcat -d -s AndroidRuntime:E)"
+    if [[ "$crashes" == *"Process: $package"* ]]; then
+      tail -40 <<< "$crashes" >&2
       printf 'The app stopped during the call.\n' >&2
       exit 1
     fi
