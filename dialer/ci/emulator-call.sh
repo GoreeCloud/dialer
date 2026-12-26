@@ -83,7 +83,16 @@ adb_target shell wm dismiss-keyguard
 adb_target shell input keyevent KEYCODE_HOME
 sleep 2
 adb_target emu gsm call "$number" >/dev/null
-expect banner "Nora Field"
+# The banner belongs to Android, outside the app's own window, so ask the notification service.
+for _ in {1..20}; do
+  banner="$(adb_target shell dumpsys notification --noredact | tr -d '\r' | sed -n "/NotificationRecord.*pkg=$package /,/NotificationRecord.*pkg=/p")"
+  [[ "$banner" == *"Nora Field"* && "$banner" == *"category=call"* ]] && break
+  banner=""; sleep 1
+done
+[[ -n "$banner" ]] || { shot failure-banner; printf 'The banner does not name the caller.\n' >&2; exit 1; }
+[[ "$banner" != *"$number"* ]] || { printf 'The banner shows the number.\n' >&2; exit 1; }
+printf 'The banner names Nora Field and shows no number\n'
+sleep 1
 shot banner; colors banner
 
 # 3. The same call in full screen, answered, used and ended with our own buttons.
