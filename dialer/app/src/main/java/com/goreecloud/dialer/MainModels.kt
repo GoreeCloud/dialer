@@ -57,6 +57,8 @@ internal data class MainView(
 internal class MainUi {
     var view by mutableStateOf<MainView?>(null)
     var draft by mutableStateOf(TextFieldValue(""))
+    /** Pixels at the bottom that Android's own navigation covers. */
+    var below by mutableStateOf(0)
     fun type(text: String) {
         val at = draft.selection
         val next = draft.text.replaceRange(at.min, at.max, text)

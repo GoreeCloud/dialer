@@ -204,7 +204,10 @@ class DialerActivity : ComponentActivity() {
                     bottom = insets.systemWindowInsetBottom
                 }
                 // A call draws behind the system bars and keeps its own distance from them.
-                if (fullBleed) view.setPadding(0, 0, 0, 0) else view.setPadding(0, top, 0, bottom)
+                // The main screens draw behind the navigation at the bottom, but stay above the keyboard.
+                val behind = mainHost?.parent === view && bottom < dp(120)
+                mainUi.below = if (behind) bottom else 0
+                if (fullBleed) view.setPadding(0, 0, 0, 0) else view.setPadding(0, top, 0, if (behind) 0 else bottom)
                 insets
             }
         }
@@ -409,6 +412,7 @@ class DialerActivity : ComponentActivity() {
         if (screen in MAIN_SCREENS) { showMain(); return }
         mainHost = null
         root.removeAllViews()
+        root.requestApplyInsets()
         val largeText = resources.configuration.fontScale >= 1.3f
         val header = column(0).apply { setPadding(dp(20), dp(8), dp(20), dp(10)) }
         val heading = if (screen == "profile") "Person" else "Phone call"
@@ -729,6 +733,7 @@ class DialerActivity : ComponentActivity() {
         }
         mainHost = host
         root.addView(host, LinearLayout.LayoutParams(-1, 0, 1f))
+        root.requestApplyInsets()
     }
 
     private fun mainView(): MainView {

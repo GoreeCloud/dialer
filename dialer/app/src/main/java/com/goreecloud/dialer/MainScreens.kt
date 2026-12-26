@@ -111,14 +111,17 @@ private val DarkPaint = Paint(true, Color(0xFF121212), Color(0xFF1C1C1C), Color(
     Color(0xFF95E0BB), Color(0xFF0D271D), Color(0xFFFFB4AB))
 private val LocalPaint = staticCompositionLocalOf { LightPaint }
 
-private val NAV_SPACE = 96.dp
+/** The part of the screen that Android's own navigation covers. Lists scroll behind it, so nothing ends in a hard line. */
+private val LocalBelow = staticCompositionLocalOf { 0.dp }
+private val barSpace: Dp
+    @Composable get() = 96.dp + LocalBelow.current
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun MainScreen(ui: MainUi, actions: MainActions) {
     val view = ui.view ?: return
     val paint = if (isSystemInDarkTheme()) DarkPaint else LightPaint
-    CompositionLocalProvider(LocalPaint provides paint) {
+    CompositionLocalProvider(LocalPaint provides paint, LocalBelow provides with(LocalDensity.current) { ui.below.toDp() }) {
         Box(Modifier.fillMaxSize().background(paint.back).testTag("main-screen")) {
             Column(Modifier.fillMaxSize()) {
                 if (view.callGoingOn) ReturnToCall(actions)
@@ -132,7 +135,7 @@ internal fun MainScreen(ui: MainUi, actions: MainActions) {
                 }
             }
             val inside = view.page.isNotEmpty() || view.people?.pickingFor != null
-            if (!inside && !WindowInsets.isImeVisible) Bar(view.tab, actions, Modifier.align(Alignment.BottomCenter))
+            if (!inside && !WindowInsets.isImeVisible) Bar(view.tab, actions, Modifier.align(Alignment.BottomCenter).padding(bottom = LocalBelow.current))
         }
     }
 }
@@ -319,7 +322,7 @@ private fun Keypad(view: KeypadView, ui: MainUi, actions: MainActions) {
     val density = LocalDensity.current
     // The digits are already large. Without this limit very large text would push Call off a small screen.
     CompositionLocalProvider(LocalDensity provides Density(density.density, density.fontScale.coerceAtMost(1.5f))) {
-        BoxWithConstraints(Modifier.fillMaxSize().padding(start = 20.dp, end = 20.dp, bottom = NAV_SPACE)) {
+        BoxWithConstraints(Modifier.fillMaxSize().padding(start = 20.dp, end = 20.dp, bottom = barSpace)) {
             val room = when { maxHeight >= 660.dp -> 3; maxHeight >= 560.dp -> 2; else -> 1 }
             if (maxWidth > maxHeight) Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(20.dp)) {
                 Column(Modifier.weight(1f).fillMaxHeight().verticalScroll(rememberScrollState())) {
@@ -484,7 +487,7 @@ private fun CallRow(ui: MainUi, actions: MainActions) {
 private fun Recents(view: RecentsView, actions: MainActions) {
     val paint = LocalPaint.current
     var open by rememberSaveable { mutableStateOf<String?>(null) }
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 4.dp, bottom = NAV_SPACE)) {
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 4.dp, bottom = barSpace)) {
         item {
             Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
                 Heading("Recents", Modifier.weight(1f))
@@ -617,7 +620,7 @@ private fun People(view: PeopleView, actions: MainActions) {
     val before = 2 + if (view.favorites.isNotEmpty() && view.term.isEmpty() && !picking) 1 else 0
     Box(Modifier.fillMaxSize()) {
         LazyColumn(Modifier.fillMaxSize(), list, contentPadding = PaddingValues(start = 20.dp, end = if (letters.size > 4) 28.dp else 20.dp,
-            top = 4.dp, bottom = if (picking) 24.dp else NAV_SPACE)) {
+            top = 4.dp, bottom = if (picking) 24.dp + LocalBelow.current else barSpace)) {
             item {
                 if (picking) Column {
                     RoundIcon(R.drawable.call_arrow_left, "Back", onClick = actions::back)
@@ -669,7 +672,7 @@ private fun People(view: PeopleView, actions: MainActions) {
             if (!nobody && !view.allowed && !picking) item { Quiet("Also show people saved on this phone") { actions.allow("contacts") } }
         }
         if (letters.size > 4 && !nobody && LocalDensity.current.fontScale < 1.6f) Letters(letters.map { it.first },
-            Modifier.align(Alignment.CenterEnd).padding(bottom = if (picking) 0.dp else NAV_SPACE)) { at ->
+            Modifier.align(Alignment.CenterEnd).padding(bottom = if (picking) LocalBelow.current else barSpace)) { at ->
             scope.launch { list.scrollToItem(before + letters[at].second) }
         }
     }
@@ -708,7 +711,7 @@ private fun Letters(letters: List<String>, modifier: Modifier, onJump: (Int) -> 
 @Composable
 private fun Settings(view: MainView, actions: MainActions) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(start = 20.dp, end = 20.dp, top = 4.dp,
-        bottom = if (view.page.isEmpty()) NAV_SPACE else 24.dp)) {
+        bottom = if (view.page.isEmpty()) barSpace else 24.dp + LocalBelow.current)) {
         if (view.page.isNotEmpty()) Box(Modifier.offset(x = (-12).dp)) { RoundIcon(R.drawable.call_arrow_left, "Back", onClick = actions::back) }
         when (view.page) {
             "calls" -> view.look?.let { CallLookPage(it, actions::lookChanged) }
