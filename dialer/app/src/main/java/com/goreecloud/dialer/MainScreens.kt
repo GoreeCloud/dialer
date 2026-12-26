@@ -320,6 +320,7 @@ private fun Keypad(view: KeypadView, ui: MainUi, actions: MainActions) {
     // The digits are already large. Without this limit very large text would push Call off a small screen.
     CompositionLocalProvider(LocalDensity provides Density(density.density, density.fontScale.coerceAtMost(1.5f))) {
         BoxWithConstraints(Modifier.fillMaxSize().padding(start = 20.dp, end = 20.dp, bottom = NAV_SPACE)) {
+            val room = when { maxHeight >= 660.dp -> 3; maxHeight >= 560.dp -> 2; else -> 1 }
             if (maxWidth > maxHeight) Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(20.dp)) {
                 Column(Modifier.weight(1f).fillMaxHeight().verticalScroll(rememberScrollState())) {
                     Number(ui, actions, 60.dp)
@@ -327,7 +328,6 @@ private fun Keypad(view: KeypadView, ui: MainUi, actions: MainActions) {
                 }
                 Column(Modifier.weight(1f).fillMaxHeight()) { Keys(view, ui, actions, Modifier.weight(1f)); CallRow(ui, actions) }
             } else Column(Modifier.fillMaxSize()) {
-                val room = when { maxHeight >= 660.dp -> 3; maxHeight >= 560.dp -> 2; else -> 1 }
                 Box(Modifier.fillMaxWidth().height((room * 64).dp).padding(top = 4.dp)) { Suggestions(view, ui, actions, room, room == 3) }
                 Number(ui, actions, 76.dp)
                 Keys(view, ui, actions, Modifier.weight(1f))
