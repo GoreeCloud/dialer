@@ -1,0 +1,213 @@
+package com.goreecloud.dialer
+
+import android.content.res.Configuration
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.unit.Density
+import androidx.test.core.app.ActivityScenario
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import com.goreecloud.ui.material3.GoreeAccent
+import com.goreecloud.ui.material3.GoreeCloudExpressiveTheme
+import org.junit.Assert.*
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import java.io.File
+import java.io.FileOutputStream
+import java.lang.reflect.Proxy
+
+/** The main screens with invented people. Nothing is read from the device and nothing is called. */
+@RunWith(AndroidJUnit4::class)
+class MainScreensTest {
+    @get:Rule val rule = createEmptyComposeRule()
+    private val instrumentation = InstrumentationRegistry.getInstrumentation()
+    private val pressed = mutableListOf<String>()
+    private val actions = Proxy.newProxyInstance(MainActions::class.java.classLoader, arrayOf(MainActions::class.java)) { self, method, values ->
+        // Compose also compares the object with itself.
+        when (method.name) {
+            "equals" -> self === values?.firstOrNull()
+            "hashCode" -> System.identityHashCode(self)
+            "toString" -> "actions"
+            else -> { pressed.add((listOf(method.name) + values.orEmpty().map { it.toString() }).joinToString(":")); null }
+        }
+    } as MainActions
+    private val face by lazy {
+        val whole = instrumentation.context.assets.open("nora.jpg").use { requireNotNull(BitmapFactory.decodeStream(it)) }
+        Bitmap.createScaledBitmap(Bitmap.createBitmap(whole, 0, 180, 1080, 1080), 160, 160, true).asImageBitmap()
+    }
+
+    private fun person(id: String, name: String, detail: String = "(312) 555-0142", tint: PersonTint = PersonTint.of(name)) =
+        PersonLine(id, name, detail, tint, name.split(' ').take(2).joinToString("") { it.take(1) }, if (name == "Nora Field") face else null)
+    private val june = person("f0", "Grandma June", "(312) 555-0110")
+    private val nora = person("f1", "Nora Field")
+    private val theo = person("f2", "Theo Brandt", "(312) 555-0127")
+    private val mateo = person("f3", "Mateo Ruiz", "2 numbers")
+    private val keypad = KeypadView(emptyList(), listOf(june, nora, theo, mateo), mapOf(2 to june, 5 to theo))
+    private val typed = keypad.copy(matches = listOf(nora.copy(id = "m0", nameMark = 0..2), person("m1", "Moss Hardware", "(312) 555-0119").copy(nameMark = 0..2),
+        person("m2", "Harbor Clinic", "(667) 555-0175").copy(detailMark = 1..3)))
+
+    private fun call(id: String, who: PersonLine?, kind: CallKind, time: String, length: String? = null, count: Int = 1) = CallLine(id, who?.name ?: "(312) 555-0188",
+        who != null, count, kind, length, time, true, who?.tint ?: PersonTint.Unknown, who?.initials, who?.photo)
+    private val recents = RecentsView(true, false, false, true, "All", false, "", listOf(
+        CallDay("Today", listOf(call("a", nora, CallKind.Missed, "4:12 PM", count = 2), call("b", june, CallKind.Incoming, "1:30 PM", "18 min"), call("c", null, CallKind.Declined, "11:05 AM"))),
+        CallDay("Yesterday", listOf(call("d", theo, CallKind.Outgoing, "8:47 PM", "4 min"), call("e", mateo, CallKind.Incoming, "6:20 PM", "52 min")))))
+    private val names = listOf("Amara Cole", "Ben Okafor", "Dana Whit", "Elise Hart", "Finn Archer", "Grandma June", "Hugo Bell", "Ines Park", "Leo Marsh", "Mateo Ruiz", "Nora Field", "Owen Lake", "Priya Shah", "Theo Brandt")
+    private val people = PeopleView(true, true, false, false, "Everyone", "Updated 10:06 AM", "", listOf(june, nora, theo, mateo), names.mapIndexed { i, name -> person("p$i", name) })
+    private val settings = SettingsView(true, true, false, true, "2 people", "4 numbers do not ring", "Family book and this phone", "0.0.0")
+
+    private fun show(name: String, view: MainView, dark: Boolean = false, scale: Float = 1f, draft: String = "", check: (MainUi) -> Unit = {}) {
+        pressed.clear()
+        val ui = MainUi().apply { this.view = view; this.draft = TextFieldValue(draft, TextRange(draft.length)) }
+        ActivityScenario.launch(DialerActivity::class.java).use { scenario ->
+            scenario.onActivity { activity ->
+                val shown = Configuration(activity.resources.configuration).apply {
+                    uiMode = uiMode and Configuration.UI_MODE_NIGHT_MASK.inv() or if (dark) Configuration.UI_MODE_NIGHT_YES else Configuration.UI_MODE_NIGHT_NO
+                }
+                val space = activity.resources.displayMetrics.density.let { (28 * it).toInt() }
+                activity.setContentView(ComposeView(activity).apply {
+                    // The app itself keeps clear of the system bars; here a fixed distance is enough.
+                    setPadding(0, space, 0, space)
+                    setContent {
+                        CompositionLocalProvider(LocalConfiguration provides shown, LocalDensity provides Density(LocalDensity.current.density, scale)) {
+                            GoreeCloudExpressiveTheme(accent = GoreeAccent.Lagoon, dynamicWallpaperColors = false, reduceMotion = true) { MainScreen(ui, actions) }
+                        }
+                    }
+                })
+            }
+            rule.waitForIdle()
+            instrumentation.waitForIdleSync()
+            Thread.sleep(600)
+            capture(name)
+            check(ui)
+        }
+    }
+
+    private fun capture(name: String) {
+        val bitmap: Bitmap = instrumentation.uiAutomation.takeScreenshot() ?: return
+        val folder = instrumentation.targetContext.getExternalFilesDir("screenshots") ?: return
+        folder.mkdirs()
+        FileOutputStream(File(folder, "main-$name.png")).use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        bitmap.recycle()
+    }
+    private fun did(expected: String) { rule.waitForIdle(); assertEquals(listOf(expected), pressed.toList()); pressed.clear() }
+
+    @Test fun keypadWithFavoritesAndSpeedDial() = show("keypad", MainView("keypad", keypad = keypad)) { ui ->
+        rule.onNodeWithContentDescription("Call Nora Field").performClick(); did("callPerson:f1")
+        rule.onNodeWithContentDescription("2, ABC. Hold for Grandma June").performSemanticsAction(SemanticsActions.OnLongClick); did("speedKey:2")
+        rule.onNodeWithContentDescription("6, MNO").performClick(); did("typed")
+        assertEquals("6", ui.draft.text)
+        rule.onNodeWithContentDescription("Place phone call").assertIsDisplayed().performClick(); did("call")
+        rule.onNodeWithText("Voicemail").assertDoesNotExist()
+        rule.onNodeWithTag("tab-recents").performClick(); did("tab:recents")
+    }
+    @Test fun keypadInDark() = show("keypad-dark", MainView("keypad", keypad = keypad), dark = true) { rule.onNodeWithText("Speed dial").performClick(); did("page:speed") }
+    @Test fun findingSomeoneWhileTyping() = show("typing", MainView("keypad", keypad = typed), draft = "667") {
+        rule.onNodeWithText("Moss Hardware").performClick(); did("useMatch:m1")
+        rule.onNodeWithContentDescription("Call Harbor Clinic").performClick(); did("callPerson:m2")
+        rule.onNodeWithContentDescription("Delete last digit").performClick(); did("typed")
+    }
+    @Test fun keypadWithLargeTextKeepsEveryKey() = show("keypad-large-text", MainView("keypad", keypad = typed), scale = 2f, draft = "+13125550142") {
+        for (key in listOf("1", "5, JKL. Hold for Theo Brandt", "9, WXYZ", "Star", "Zero. Hold for plus", "Pound", "Place phone call", "Call using SIM", "Delete last digit"))
+            rule.onNodeWithContentDescription(key).assertIsDisplayed()
+    }
+    @Test fun returningToACall() = show("keypad-in-call", MainView("keypad", callGoingOn = true, keypad = keypad)) { rule.onNodeWithText("Return to call").performClick(); did("returnToCall") }
+
+    @Test fun recentsOpenAndActOnACall() = show("recents", MainView("recents", recents = recents)) {
+        rule.onNodeWithText("Message").assertDoesNotExist()
+        rule.onNodeWithText("Nora Field").performClick()
+        rule.waitForIdle(); capture("recents-open")
+        rule.onNodeWithText("Message").assertIsDisplayed().performClick(); did("message:a")
+        rule.onNodeWithText("All calls").performClick(); did("allCalls:a")
+        rule.onNodeWithText("Person").performClick(); did("caller:a")
+        rule.onNodeWithContentDescription("Call (312) 555-0188").performClick(); did("callBack:c")
+        rule.onNodeWithContentDescription("Search calls").performClick(); did("searchCalls:true")
+    }
+    @Test fun recentsInDark() = show("recents-dark", MainView("recents", recents = recents), dark = true)
+    @Test fun recentsWithLargeText() = show("recents-large-text", MainView("recents", recents = recents), scale = 2f) {
+        rule.onNodeWithTag("tab-recents").assertIsDisplayed()
+        rule.onNodeWithText("Nora Field").assertIsDisplayed()
+    }
+    @Test fun recentsNeedPermission() = show("recents-permission", MainView("recents", recents = recents.copy(allowed = false, any = false, days = emptyList()))) {
+        rule.onNodeWithText("Allow call history").performClick(); did("allow:calls")
+    }
+    @Test fun recentsWithoutCalls() = show("recents-none", MainView("recents", recents = recents.copy(any = false, days = emptyList()))) {
+        rule.onNodeWithText("No calls yet").assertIsDisplayed()
+        rule.onNodeWithText("Open keypad").performClick(); did("tab:keypad")
+    }
+    @Test fun recentsFailedCanBeRetried() = show("recents-failed", MainView("recents", recents = recents.copy(failed = true, any = false, days = emptyList()))) {
+        rule.onNodeWithText("Try again").performClick(); did("retry")
+    }
+    @Test fun recentsSearchFindsNothing() = show("recents-search", MainView("recents", recents = recents.copy(searching = true, term = "zz", days = emptyList()))) {
+        rule.onNodeWithText("Nothing here").assertIsDisplayed()
+        rule.onNodeWithContentDescription("Clear search").performClick(); did("callTerm:")
+    }
+
+    @Test fun peopleOpenCallAndSearch() = show("people", MainView("contacts", people = people)) {
+        rule.onNodeWithText("Everyone").performClick(); did("chooseSource")
+        rule.onNodeWithText("Amara Cole").performClick(); did("openPerson:p0")
+        rule.onNodeWithText("Amara Cole").performSemanticsAction(SemanticsActions.OnLongClick); did("morePerson:p0")
+        rule.onNodeWithContentDescription("Call Amara Cole").performClick(); did("callPerson:p0")
+        rule.onNodeWithContentDescription("New contact").performClick(); did("newPerson")
+        rule.onNodeWithContentDescription("Search names and numbers").performTextInput("n"); did("peopleTerm:n")
+    }
+    @Test fun peopleInDark() = show("people-dark", MainView("contacts", people = people), dark = true)
+    @Test fun peopleWithLargeText() = show("people-large-text", MainView("contacts", people = people), scale = 2f)
+    @Test fun peopleNeedPermission() = show("people-permission", MainView("contacts", people = people.copy(allowed = false, connected = false, favorites = emptyList(), people = emptyList()))) {
+        rule.onNodeWithText("Connect your family book").performClick(); did("connectSource")
+        rule.onNodeWithText("Allow contacts").performClick(); did("allow:contacts")
+    }
+    @Test fun choosingSomeoneForAKey() = show("people-choosing", MainView("contacts", people = people.copy(pickingFor = 3))) {
+        rule.onNodeWithText("Choose someone for 3").assertIsDisplayed()
+        rule.onNodeWithText("Ben Okafor").performClick(); did("openPerson:p1")
+        rule.onNodeWithText("Type a number").performClick(); did("typeNumberForSpeedDial")
+        rule.onNodeWithTag("tab-keypad").assertDoesNotExist()
+    }
+
+    @Test fun settingsList() = show("settings", MainView("settings", settings = settings)) {
+        rule.onNodeWithText("Change").performClick(); did("phoneApp")
+        rule.onNodeWithText("Quiet callers").performScrollTo().performClick(); did("page:screening")
+    }
+    @Test fun settingsInDarkBeforeTheFirstSetup() = show("settings-dark", MainView("settings", settings = settings.copy(phoneApp = false, declined = true)), dark = true) {
+        rule.onNodeWithText("Set up").performClick(); did("phoneApp")
+        rule.onNodeWithText("Open app info").performClick(); did("appInfo")
+    }
+    @Test fun whatDialerCanSee() = show("settings-access", MainView("settings", "privacy", access = AccessView(listOf(
+        AccessLine("contacts", R.drawable.ui_contacts, "Contacts", "To show who is calling", true),
+        AccessLine("sim", R.drawable.ui_card_sim, "SIM details", "Only to pick a SIM or voicemail", false)), 4))) {
+        rule.onNodeWithText("SIM details").performClick(); did("allow:sim")
+        rule.onNodeWithText("Clear everything Dialer saved").performScrollTo().performClick(); did("clearEverything")
+    }
+    @Test fun speedDialPage() = show("settings-speed", MainView("settings", "speed", speed = (2..9).map { SpeedLine(it, when (it) { 2 -> june; 5 -> theo; else -> null }) })) {
+        rule.onNodeWithText("Grandma June").performClick(); did("speedSlot:2")
+    }
+    @Test fun quietCallersPage() = show("settings-quiet", MainView("settings", "screening", quiet = QuietView(true, true,
+        listOf("(312) 555-0188" to "", "(312) 555-0173" to "Moss Hardware"), 2, false, 0))) {
+        rule.onNodeWithContentDescription("Remove Moss Hardware").performClick(); did("removeQuiet:(312) 555-0173")
+        rule.onNodeWithText("Keep these callers quiet").performClick(); did("quiet:false")
+    }
+    @Test fun contactsSourcePage() = show("settings-contacts", MainView("settings", "radicale", source = SourceView(true, true, false, "dav.example.com", 214, "Connected", "Updated 10:06 AM",
+        true, true, true, 38, listOf(BookLine("a", "Family", true), BookLine("b", "Work", false))))) {
+        rule.onNodeWithText("Refresh now").performClick(); did("refreshSource")
+        rule.onNodeWithText("Work").performScrollTo().performClick(); did("book:b:true")
+    }
+    @Test fun contactsSourceBeforeConnecting() = show("settings-contacts-none", MainView("settings", "radicale", source = SourceView(false, false, false, "", 0, "Not connected", "", false, false,
+        false, 0, emptyList()))) { rule.onNodeWithText("Connect").performClick(); did("connectSource") }
+}

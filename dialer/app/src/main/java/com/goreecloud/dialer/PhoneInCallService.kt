@@ -138,6 +138,7 @@ class PhoneInCallService : InCallService() {
         val person = callerFor(call, token, ringing)
         val builder = Notification.Builder(this, CHANNEL)
             .setSmallIcon(R.drawable.ic_phone)
+            .setColor(getColor(R.color.brand))
             .setContentTitle(person?.name ?: if (ringing) "Incoming phone call" else "Phone call")
             .setContentText(if (ringing) "Answer or decline" else "Tap for call controls")
             .setCategory(Notification.CATEGORY_CALL)
