@@ -103,6 +103,9 @@ sleep 1; shot ringing; colors ringing --photo
 tap Answer
 expect active "Nora Field" "Mute" "End call"
 sleep 2; shot active; colors active --photo
+adb_target shell dumpsys notification --noredact | tr -d '\r' | sed -n "/NotificationRecord.*pkg=$package /,/NotificationRecord.*pkg=/p" |
+  grep -q 'End call' || { printf 'The running call has no notification with End call.\n' >&2; exit 1; }
+printf 'The running call has a notification with End call\n'
 tap "Keypad"
 expect keypad "Hide keypad"
 sleep 1; shot keypad; colors keypad
@@ -111,6 +114,11 @@ expect back "End call"
 tap "End call"
 for _ in {1..10}; do
   if [[ "$(tree)" != *"End call"* ]]; then
+    if adb_target logcat -d -s AndroidRuntime:E | grep -q "Process: $package"; then
+      adb_target logcat -d -s AndroidRuntime:E | tail -40 >&2
+      printf 'The app stopped during the call.\n' >&2
+      exit 1
+    fi
     printf 'A simulated call worked on Android API %s\n' "$api"
     exit 0
   fi

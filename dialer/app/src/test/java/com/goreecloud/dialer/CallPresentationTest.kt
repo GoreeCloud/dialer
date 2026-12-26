@@ -43,4 +43,11 @@ class CallPresentationTest {
         assertEquals("Nora", CallPresentation.stacked("Nora"))
         assertEquals("Maria del Mar", CallPresentation.stacked("Maria del Mar"))
     }
+    @Test fun anAnsweredCallNeverUsesTheStyleAndroidRefuses() {
+        for (sdk in 26..37) {
+            assertFalse(CallPresentation.systemCallStyle(sdk, ringing = false, fullScreenAllowed = true))
+            assertFalse(CallPresentation.systemCallStyle(sdk, ringing = true, fullScreenAllowed = false))
+            assertEquals(sdk >= 31, CallPresentation.systemCallStyle(sdk, ringing = true, fullScreenAllowed = true))
+        }
+    }
 }

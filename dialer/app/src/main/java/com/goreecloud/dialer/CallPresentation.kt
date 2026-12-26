@@ -15,6 +15,14 @@ internal object CallPresentation {
     fun nameInNotification(unlocked: Boolean, ringing: Boolean, presentationAllowed: Boolean, shownWhenLocked: Boolean): Boolean =
         presentationAllowed && (shownWhenLocked || (unlocked && ringing))
 
+    /**
+     * Android 12 and later refuse its own call style, and stop the app, unless the notification may
+     * open in full screen or belongs to a foreground service. This service is neither once a call
+     * is answered, so only a ringing call that may open in full screen uses that style.
+     */
+    fun systemCallStyle(sdk: Int, ringing: Boolean, fullScreenAllowed: Boolean): Boolean =
+        sdk >= 31 && ringing && fullScreenAllowed
+
     fun elapsedMillis(now: Long, connectedAt: Long): Long? =
         if (connectedAt <= 0L || connectedAt > now) null
         else (now - connectedAt).takeIf { it <= 7L * 24 * 60 * 60 * 1000 }

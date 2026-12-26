@@ -154,33 +154,28 @@ class PhoneInCallService : InCallService() {
         val decline = actionIntent(CallActionReceiver.DECLINE, 11, token)
         val answer = actionIntent(CallActionReceiver.ANSWER, 12, token)
         val hangup = actionIntent(CallActionReceiver.END, 13, token)
-        if (Build.VERSION.SDK_INT >= 31) {
+        // Android 14+ user/system may deny full-screen access; the ordinary notification stays.
+        val fullscreenAllowed = Build.VERSION.SDK_INT < 34 || notifications.canUseFullScreenIntent()
+        person?.thumb?.let { builder.setLargeIcon(it) }
+        if (Build.VERSION.SDK_INT >= 31 && CallPresentation.systemCallStyle(Build.VERSION.SDK_INT, ringing, fullscreenAllowed)) {
             // Native CallStyle is system-ranked on Android 12+. It names a saved contact only when
             // CallPresentation allows it; everybody else stays "Phone call".
             val caller = Person.Builder().setName(person?.name ?: "Phone call")
                 .apply { person?.thumb?.let { setIcon(Icon.createWithBitmap(it)) } }.build()
-            builder.setStyle(if (ringing) {
-                Notification.CallStyle.forIncomingCall(caller, decline, answer)
-            } else {
-                Notification.CallStyle.forOngoingCall(caller, hangup)
-            })
+            builder.setStyle(Notification.CallStyle.forIncomingCall(caller, decline, answer))
         } else if (ringing) {
             builder.addAction(Notification.Action.Builder(null, "Decline", decline).build())
             builder.addAction(Notification.Action.Builder(null, "Answer", answer).build())
         } else {
             builder.addAction(Notification.Action.Builder(null, "End call", hangup).build())
         }
-        if (ringing) {
-            // Android 14+ user/system may deny full-screen access; the system
-            // can still present the ordinary incoming-call notification.
-            val fullscreenAllowed = Build.VERSION.SDK_INT < 34 || notifications.canUseFullScreenIntent()
-            if (fullscreenAllowed) builder.setFullScreenIntent(open, true)
-        }
+        if (ringing && fullscreenAllowed) builder.setFullScreenIntent(open, true)
         try {
             notifications.notify(NOTIFICATION_ID, builder.build())
-        } catch (_: SecurityException) {
-            // A revoked notification permission should not crash Telecom.
-            // The system's own fallback behavior must be tested on devices.
+        } catch (_: RuntimeException) {
+            // A revoked permission, or a notification Android refuses, must never end the app during
+            // a call. The call screen and Telecom keep working without it.
+            android.util.Log.w("Dialer", "Android refused the call notification.")
         }
     }
 

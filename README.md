@@ -105,6 +105,7 @@ The call screen is new, after the drawings the founder approved on December 25, 
 - **Finding the caller:** the same number matches with and without the country code, using the phone's own country. Similar numbers never match, and two different people with one number show as the number.
 - **Locked phone:** name and photo show by default, and Settings, When someone calls turns that off. A withheld caller is never shown.
 - **Banner:** the call notification names a saved contact and shows the photo. It never does for a withheld or unknown caller, or against the locked-phone setting.
+- **Fixed:** on Android 12 and later the app stopped when a call was answered, because Android refused the notification for an ongoing call. That call now has an ordinary notification with an End button.
 - **Memory only:** what was looked up is kept for the live call and dropped when it ends. No new permission, no network request.
 
 Checked in CI with invented people: every state of the screen, and a simulated call on Android 15 and 16. Not checked: a real phone or carrier. Icons on this screen come from Keyline (MIT, notice in assets/licenses). Call recording is not part of this version.
