@@ -121,8 +121,11 @@ class DialerActivity : ComponentActivity() {
     private var recentsFailed = false
     private var recentsCancellation: CancellationSignal? = null
     private val recentsGeneration = RequestGeneration()
+    private var dtmfDialog: AlertDialog? = null
+    private var dtmfValid: (() -> Boolean)? = null
     private val refreshCalls: () -> Unit = {
         runOnUiThread {
+            if (dtmfValid?.invoke() == false) dtmfDialog?.dismiss()
             if (screen == "call" && CallSession.foreground() == null) screen = "keypad"
             render()
         }
@@ -244,6 +247,7 @@ class DialerActivity : ComponentActivity() {
 
     override fun onStop() {
         CallSession.stopObserving(refreshCalls)
+        dtmfDialog?.dismiss()
         super.onStop()
     }
 
@@ -508,7 +512,9 @@ class DialerActivity : ComponentActivity() {
             renderTelecomAccountSelection(call, body)
             return
         }
-        val ringing = call.state == Call.STATE_RINGING
+        val token = CallSession.token(call)
+        val renderedState = call.state
+        val ringing = renderedState == Call.STATE_RINGING
         // Respect the carrier/Telecom presentation flags, including withheld callers.
         val presentation = call.details.handlePresentation
         // Fail closed when keyguard state is unavailable. Do not resolve or
@@ -608,7 +614,11 @@ class DialerActivity : ComponentActivity() {
         if ((call.details.callCapabilities and Call.Details.CAPABILITY_HOLD) != 0 || call.state == Call.STATE_HOLDING) {
             controlGrid.addView(twoActions(
                 (if (call.state == Call.STATE_HOLDING) "Resume" else "Hold") to {
-                    if (call.state == Call.STATE_HOLDING) call.unhold() else call.hold()
+                    runCallControl(call, token, {
+                        CallControlPolicy.holdOrResume(renderedState, call.state, call.details.callCapabilities)
+                    }) {
+                        if (renderedState == Call.STATE_HOLDING) call.unhold() else call.hold()
+                    }
                 },
                 "Keypad (DTMF)" to { showDtmf(call, body) }
             ))
@@ -632,23 +642,45 @@ class DialerActivity : ComponentActivity() {
         val capabilities = call.details.callCapabilities
         if ((capabilities and Call.Details.CAPABILITY_MERGE_CONFERENCE) != 0) {
             body.addView(action("Merge conference", R.color.surface_tonal, R.color.text_main) {
-                call.mergeConference()
+                runCallControl(call, token, {
+                    CallControlPolicy.conference(call.state, call.details.callCapabilities, Call.Details.CAPABILITY_MERGE_CONFERENCE)
+                }) { call.mergeConference() }
             }.apply { topMargin(10) })
         }
         if ((capabilities and Call.Details.CAPABILITY_SWAP_CONFERENCE) != 0) {
             body.addView(action("Swap conference", R.color.surface_tonal, R.color.text_main) {
-                call.swapConference()
+                runCallControl(call, token, {
+                    CallControlPolicy.conference(call.state, call.details.callCapabilities, Call.Details.CAPABILITY_SWAP_CONFERENCE)
+                }) { call.swapConference() }
             }.apply { topMargin(10) })
         }
         if (CallSession.all().size > 1) {
             val other = CallSession.all().firstOrNull { it !== call && it.state == Call.STATE_HOLDING }
-            if (other != null) body.addView(action("Swap calls", R.color.surface_tonal, R.color.text_main) {
-                other.unhold()
-            }.apply { topMargin(10) })
+            if (other != null && renderedState == Call.STATE_ACTIVE) {
+                val otherToken = CallSession.token(other)
+                body.addView(action("Resume other call", R.color.surface_tonal, R.color.text_main) {
+                    runCallControl(call, token, {
+                        CallSession.callForToken(otherToken) === other &&
+                            CallControlPolicy.resumeOther(call.state, other.state)
+                    }) { other.unhold() }
+                }.apply { topMargin(10) })
+            }
         }
         body.addView(callAction("End call", R.color.negative, R.color.on_negative) {
             if (CallSession.all().any { it === call }) call.disconnect()
         }.apply { topMargin(22) })
+    }
+
+    private fun currentCallControl(call: Call, token: String?): Boolean =
+        CallSession.callForToken(token) === call && CallSession.foreground() === call
+
+    private fun runCallControl(call: Call, token: String?, allowed: () -> Boolean, operation: () -> Unit) {
+        if (!currentCallControl(call, token) || !allowed()) {
+            showError("The call or available controls changed. Try again.")
+            return
+        }
+        try { operation() }
+        catch (_: RuntimeException) { showError("Android could not complete this call action.") }
     }
 
     private fun currentAudioCall(service: PhoneInCallService, call: Call): Boolean =
@@ -727,8 +759,20 @@ class DialerActivity : ComponentActivity() {
     }
 
     private fun showDtmf(call: Call, body: LinearLayout) {
+        val token = CallSession.token(call)
+        fun valid() = currentCallControl(call, token) && CallControlPolicy.dtmf(call.state)
+        if (!body.isAttachedToWindow || !valid()) {
+            showError("In-call keypad is available only for the current active call.")
+            return
+        }
+        dtmfDialog?.dismiss()
         val handler = android.os.Handler(mainLooper)
         var pendingStop: Runnable? = null
+        fun stopTone() {
+            pendingStop?.let(handler::removeCallbacks)
+            pendingStop = null
+            if (CallSession.callForToken(token) === call) runCatching { call.stopDtmfTone() }
+        }
         val pad = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(10), dp(12), dp(10), dp(10))
@@ -737,13 +781,20 @@ class DialerActivity : ComponentActivity() {
             val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
             line.forEach { digit ->
                 val key = action(digit.toString(), R.color.surface_tonal, R.color.text_main) {
-                    // Cancel the previous stop so rapid digit entry cannot
-                    // truncate the new tone. Always stop on dialog dismissal.
-                    pendingStop?.let(handler::removeCallbacks)
-                    call.playDtmfTone(digit)
-                    val stop = Runnable { call.stopDtmfTone() }
-                    pendingStop = stop
-                    handler.postDelayed(stop, 180L)
+                    if (!valid()) {
+                        dtmfDialog?.dismiss()
+                    } else {
+                        stopTone()
+                        try {
+                            call.playDtmfTone(digit)
+                            val stop = Runnable { stopTone() }
+                            pendingStop = stop
+                            handler.postDelayed(stop, 180L)
+                        } catch (_: RuntimeException) {
+                            stopTone()
+                            showError("Android could not send the keypad tone.")
+                        }
+                    }
                 }
                 key.contentDescription = "Send DTMF " + digit
                 row.addView(key, LinearLayout.LayoutParams(0, dp(58), 1f).apply {
@@ -752,17 +803,21 @@ class DialerActivity : ComponentActivity() {
             }
             pad.addView(row)
         }
-        AlertDialog.Builder(this)
+        val dialog = AlertDialog.Builder(this)
             .setTitle("In-call keypad")
             .setView(pad)
             .setNegativeButton("Close", null)
             .create()
-            .apply {
-                setOnDismissListener {
-                    pendingStop?.let(handler::removeCallbacks)
-                    call.stopDtmfTone()
-                }
-            }.show()
+        dtmfDialog = dialog
+        dtmfValid = ::valid
+        dialog.setOnDismissListener {
+            stopTone()
+            if (dtmfDialog === dialog) {
+                dtmfDialog = null
+                dtmfValid = null
+            }
+        }
+        dialog.show()
     }
 
     private fun renderRecents(body: LinearLayout) {
