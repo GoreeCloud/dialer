@@ -37,4 +37,49 @@ class RadicaleVaultTest {
             assertNull(vault.read(RadicaleVault.lease()))
         } finally { vault.clear() }
     }
+    @Test fun interruptedLegacyWriteRestoresLastCommittedSnapshot() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val vault = RadicaleVault(context)
+        val base = File(context.noBackupFilesDir, "radicale-v1.enc")
+        val backup = File(base.path + ".bak")
+        val pending = File(base.path + ".new")
+        assertFalse("Refusing to modify existing saved contact data", vault.exists())
+        assertFalse("Refusing to modify pending data", pending.exists())
+        val session = RadicaleVault.Session("synthetic-user", "synthetic-test-secret", emptyList(), 12345L)
+        try {
+            val token = RadicaleVault.lease()
+            assertTrue(vault.write(token, session))
+            val committed = base.readBytes()
+            assertTrue(base.renameTo(backup))
+            assertFalse(base.exists())
+            val restarted = RadicaleVault(context)
+            assertTrue(restarted.exists())
+            assertEquals(session, restarted.read(RadicaleVault.lease()))
+            assertArrayEquals(committed, base.readBytes())
+            assertFalse(backup.exists())
+            // A partial replacement must not supersede the committed backup.
+            assertTrue(base.renameTo(backup))
+            base.writeBytes(byteArrayOf(1, 2, 3))
+            assertEquals(session, restarted.read(RadicaleVault.lease()))
+            assertArrayEquals(committed, base.readBytes())
+            assertTrue(base.renameTo(backup))
+            restarted.clear()
+            assertFalse(restarted.exists())
+            assertFalse(backup.exists())
+            assertFalse(pending.exists())
+        } finally { vault.clear() }
+    }
+
+    @Test fun uncommittedNewFileIsNotAnOfflineSession() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val vault = RadicaleVault(context)
+        val pending = File(context.noBackupFilesDir, "radicale-v1.enc.new")
+        assertFalse("Refusing to modify existing saved contact data", vault.exists())
+        assertFalse("Refusing to modify pending data", pending.exists())
+        try {
+            pending.writeBytes(byteArrayOf(1, 2, 3))
+            assertFalse(vault.exists())
+            assertNull(vault.read(RadicaleVault.lease()))
+        } finally { vault.clear(); pending.delete() }
+    }
 }
