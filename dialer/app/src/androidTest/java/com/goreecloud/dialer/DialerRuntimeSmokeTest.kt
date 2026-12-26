@@ -7,19 +7,22 @@ import android.graphics.Bitmap
 import java.io.File
 import java.io.FileOutputStream
 import android.net.Uri
-import android.view.View
-import android.view.ViewGroup
-import android.widget.Button
-import android.widget.EditText
-import android.widget.TextView
-import androidx.compose.ui.platform.ComposeView
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.Rule
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextInputSelection
+import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -31,116 +34,75 @@ import org.junit.runner.RunWith
  * Disposable emulator checks only. Never places a real call or requests phone
  * role/permission, so these tests are safe to run without a SIM.
  */
+@OptIn(androidx.compose.ui.test.ExperimentalTestApi::class)
 @RunWith(AndroidJUnit4::class)
 class DialerRuntimeSmokeTest {
     @get:Rule val composeRule = createEmptyComposeRule()
-    private fun descendants(root: View): Sequence<View> = sequence {
-        yield(root)
-        if (root is ViewGroup) {
-            for (i in 0 until root.childCount) yieldAll(descendants(root.getChildAt(i)))
-        }
+    private fun number() = composeRule.onNodeWithContentDescription("Phone number")
+    private fun assertDraft(expected: String) {
+        composeRule.waitForIdle()
+        assertEquals(expected, number().fetchSemanticsNode().config[SemanticsProperties.EditableText].text)
     }
-    private fun button(root: View, title: String): Button =
-        descendants(root).filterIsInstance<Button>()
-            .first { it.text.toString() == title }
-
-    private fun textExists(root: View, phrase: String): Boolean =
-        descendants(root).filterIsInstance<TextView>()
-            .any { it.text.toString().contains(phrase) }
+    private fun tab(id: String) { composeRule.onNodeWithTag("tab-$id").performClick(); composeRule.waitForIdle() }
+    private fun press(description: String) = composeRule.onNodeWithContentDescription(description).performClick()
+    private fun hold(description: String) = composeRule.onNodeWithContentDescription(description).performSemanticsAction(SemanticsActions.OnLongClick)
 
     @Test fun keypadAndNavigationAreAvailableWithoutSensitivePermissions() {
-        val scenario = ActivityScenario.launch(DialerActivity::class.java)
-        try {
-            scenario.onActivity { activity ->
-                val root = activity.window.decorView
-                assertTrue(textExists(root, "Call a number"))
-                val call = button(root, "Call")
-                assertTrue(call.isShown)
-                assertTrue(generateSequence<android.view.View>(call) { it.parent as? android.view.View }
-                    .none { it is android.widget.ScrollView })
-                val visibleCall = android.graphics.Rect()
-                assertTrue(call.getGlobalVisibleRect(visibleCall))
-                assertEquals(call.height, visibleCall.height())
-                assertTrue(call.compoundDrawables.all { it == null })
-                assertTrue(call.gravity and android.view.Gravity.HORIZONTAL_GRAVITY_MASK == android.view.Gravity.CENTER_HORIZONTAL)
-                assertTrue(textExists(root, "Private by default"))
-            }
-            composeRule.onNodeWithText("Contacts").performClick()
-            scenario.onActivity { assertTrue(textExists(it.window.decorView, "Contacts stay on your device")) }
-            composeRule.onNodeWithText("Recents").performClick()
-            scenario.onActivity { assertTrue(textExists(it.window.decorView, "Call history is only read")) }
-            composeRule.onNodeWithText("Settings").performClick()
-            scenario.onActivity {
-                assertTrue(textExists(it.window.decorView, "Phone app"))
-                val calling = descendants(it.window.decorView).first { view ->
-                    view.contentDescription?.toString() == "Calling, Speed dial, SIM and voicemail"
-                }
-                calling.performClick()
-                assertTrue(descendants(it.window.decorView).any { row ->
-                    row.contentDescription?.toString() == "Carrier voicemail, Open carrier voicemail" && row.isClickable
-                })
-                button(it.window.decorView, "‹  Settings").performClick()
-                val permissions = descendants(it.window.decorView).first { view ->
-                    view.contentDescription?.toString() == "Permissions, Contacts, call history, notifications"
-                }
-                permissions.performClick()
-                button(it.window.decorView, "Manage Android app permissions")
-            }
-            composeRule.onNodeWithText("Keypad").performClick()
-            scenario.onActivity { assertTrue(textExists(it.window.decorView, "Call a number")) }
-        } finally {
-            scenario.close()
+        ActivityScenario.launch(DialerActivity::class.java).use {
+            composeRule.onNodeWithText("Type a name or a number").assertIsDisplayed()
+            composeRule.onNodeWithContentDescription("Place phone call").assertIsDisplayed()
+            composeRule.onNodeWithText("Voicemail").assertIsDisplayed()
+            tab("contacts")
+            composeRule.onNodeWithText("See your people here").assertIsDisplayed()
+            composeRule.onNodeWithText("Allow contacts").assertIsDisplayed()
+            tab("recents")
+            composeRule.onNodeWithText("See who called").assertIsDisplayed()
+            composeRule.onNodeWithText("Allow call history").assertIsDisplayed()
+            tab("settings")
+            composeRule.onNodeWithText("When someone calls").assertIsDisplayed()
+            tab("keypad")
+            composeRule.onNodeWithText("Type a name or a number").assertIsDisplayed()
         }
     }
 
-    @Test fun contactsUsesCompactToolbarAndRadicaleManagementLivesInSettings() {
-        val scenario = ActivityScenario.launch(DialerActivity::class.java)
-        try {
-            composeRule.onNodeWithText("Contacts").performClick()
-            scenario.onActivity { activity ->
-                val root = activity.window.decorView
-                val buttons = descendants(root).filterIsInstance<Button>().toList()
-                val selector = buttons.single { it.contentDescription?.toString() == "Contact view, All contacts selected" }
-                val create = buttons.single { it.contentDescription?.toString() == "Create contact" }
-                val overflow = buttons.single { it.contentDescription?.toString() == "More contact actions" }
-                assertSame(selector.parent, create.parent)
-                assertSame(selector.parent, overflow.parent)
-                assertTrue(selector.isClickable && create.isClickable && overflow.isClickable)
-                assertFalse(textExists(root, "Radicale contacts"))
-                assertFalse(buttons.any { it.text.toString() == "Open Contacts" || it.text.toString().startsWith("Address book:") })
-                assertTrue(descendants(root).filterIsInstance<EditText>().any { it.hint?.toString() == "Search contacts" })
+    @Test fun everySettingsPageOpensAndGoesBack() {
+        ActivityScenario.launch(DialerActivity::class.java).use {
+            tab("settings")
+            for ((row, inside) in listOf("When someone calls" to "Show who it is when locked", "Speed dial" to "Hold a key to bring up its number. It never calls by itself.",
+                "Contacts" to "Family book", "What Dialer can see" to "Tracks you or shows ads")) {
+                composeRule.onNodeWithText(row).performScrollTo().performClick()
+                composeRule.waitForIdle()
+                composeRule.onNodeWithText(inside).performScrollTo().assertIsDisplayed()
+                press("Back")
+                composeRule.waitForIdle()
+                composeRule.onNodeWithText("Settings", useUnmergedTree = false).assertExists()
             }
-            composeRule.onNodeWithText("Settings").performClick()
-            scenario.onActivity { activity ->
-                val root = activity.window.decorView
-                val radicale = descendants(root).first { view ->
-                    view.contentDescription?.toString()?.startsWith("Radicale contacts, ") == true && view.isClickable
-                }
-                radicale.performClick()
-                assertTrue(textExists(root, "Offline only · Read-only"))
-                assertTrue(button(root, "‹  Settings").isClickable)
-                assertTrue(descendants(root).filterIsInstance<Button>().any {
-                    it.text.toString() in setOf("Connect Radicale", "Refresh contacts", "Manage saved session", "Opening contacts…")
-                })
-            }
-        } finally { scenario.close() }
+            composeRule.onNodeWithText("Quiet callers").performScrollTo().performClick()
+            composeRule.waitForIdle()
+            press("Back")
+        }
+    }
+
+    @Test fun choosingSomeoneForSpeedDialCanBeLeft() {
+        val store = SpeedDialStore(InstrumentationRegistry.getInstrumentation().targetContext)
+        store.clear()
+        ActivityScenario.launch(DialerActivity::class.java).use {
+            composeRule.onNodeWithText("Speed dial").performClick()
+            composeRule.waitForIdle()
+            composeRule.onAllNodesWithText("Choose someone")[0].performClick()
+            composeRule.waitForIdle()
+            composeRule.onNodeWithText("Choose someone for 2").assertIsDisplayed()
+            press("Back")
+            composeRule.waitForIdle()
+            composeRule.onAllNodesWithText("Choose someone")[0].assertIsDisplayed()
+            assertTrue(store.entries().isEmpty())
+        }
     }
 
     @Test fun telIntentPopulatesKeypadWithoutPlacingCall() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
-        val intent = Intent(Intent.ACTION_DIAL, Uri.parse("tel:+14155550123")).apply {
-            setClass(context, DialerActivity::class.java)
-        }
-        val scenario = ActivityScenario.launch<DialerActivity>(intent)
-        try {
-            scenario.onActivity { activity ->
-                val edit = descendants(activity.window.decorView).filterIsInstance<EditText>().first()
-                assertEquals("+14155550123", edit.text.toString())
-                assertTrue(textExists(activity.window.decorView, "Call a number"))
-            }
-        } finally {
-            scenario.close()
-        }
+        val intent = Intent(Intent.ACTION_DIAL, Uri.parse("tel:+14155550123")).setClass(context, DialerActivity::class.java)
+        ActivityScenario.launch<DialerActivity>(intent).use { assertDraft("+14155550123") }
     }
 
     @Test fun staleCallScreenIntentDoesNotHideDialer() {
@@ -149,15 +111,10 @@ class DialerRuntimeSmokeTest {
             .setClass(context, DialerActivity::class.java)
             .putExtra(DialerActivity.EXTRA_CALL_SCREEN, true)
             .putExtra(DialerActivity.EXTRA_DTMF, true)
-        val scenario = ActivityScenario.launch<DialerActivity>(intent)
-        try {
-            scenario.onActivity { activity ->
-                val root = activity.window.decorView
-                val edit = descendants(root).filterIsInstance<EditText>().first()
-                assertEquals("+12025550199", edit.text.toString())
-                assertTrue(textExists(root, "Call a number"))
-            }
-        } finally { scenario.close() }
+        ActivityScenario.launch<DialerActivity>(intent).use {
+            assertDraft("+12025550199")
+            composeRule.onNodeWithContentDescription("Place phone call").assertIsDisplayed()
+        }
     }
 
     @Test fun installedPackageAllowsRadicaleNetworkButNoUnnecessaryWritePermission() {
@@ -218,17 +175,11 @@ class DialerRuntimeSmokeTest {
             assertFalse(store.assign(2, "911"))
             assertTrue(store.assign(2, "+1 (202) 555-0132"))
             assertEquals(mapOf(2 to "+12025550132"), store.entries())
-            val scenario = ActivityScenario.launch(DialerActivity::class.java)
-            try {
-                composeRule.onNodeWithContentDescription("2, ABC. Long press to load speed dial")
-                    .performSemanticsAction(SemanticsActions.OnLongClick)
-                scenario.onActivity { activity ->
-                    val edit = descendants(activity.window.decorView).filterIsInstance<EditText>().first()
-                    assertEquals("+12025550132", edit.text.toString())
-                    assertTrue(textExists(activity.window.decorView, "Call a number"))
-                    assertTrue(button(activity.window.decorView, "Call").isShown)
-                }
-            } finally { scenario.close() }
+            ActivityScenario.launch(DialerActivity::class.java).use {
+                hold("2, ABC. Hold for +1 202-555-0132")
+                assertDraft("+12025550132")
+                composeRule.onNodeWithContentDescription("Place phone call").assertIsDisplayed()
+            }
             store.remove(2)
             assertTrue(store.entries().isEmpty())
         } finally { store.clear() }
@@ -260,9 +211,8 @@ class DialerRuntimeSmokeTest {
         try {
             val pages = listOf("keypad", "recents", "contacts", "settings")
             for (page in pages) {
-                if (page != "keypad") {
-                    composeRule.onNodeWithText(page.replaceFirstChar { it.uppercase() }).performClick()
-                }
+                tab(page)
+                composeRule.waitForIdle()
                 instrumentation.waitForIdleSync()
                 // A blank image on some accelerated emulators is not a
                 // telephony test failure. CI records only available evidence.
@@ -284,74 +234,52 @@ class DialerRuntimeSmokeTest {
     }
 
     @Test fun activityRecreationRetainsDraftAndSelectedPage() {
-        val scenario = ActivityScenario.launch(DialerActivity::class.java)
-        try {
-            scenario.onActivity { activity ->
-                val keypad = descendants(activity.window.decorView)
-                    .filterIsInstance<EditText>().first()
-                keypad.setText("+1 (202) 555-0132")
-                assertEquals("+1 (202) 555-0132", keypad.text.toString())
-            }
+        ActivityScenario.launch(DialerActivity::class.java).use { scenario ->
+            number().performTextInput("+1 (202) 555-0132")
+            assertDraft("+1 (202) 555-0132")
             scenario.recreate()
-            scenario.onActivity { activity ->
-                val restored = descendants(activity.window.decorView)
-                    .filterIsInstance<EditText>().first()
-                assertEquals("+1 (202) 555-0132", restored.text.toString())
-            }
-            composeRule.onNodeWithText("Contacts").performClick()
-            scenario.onActivity { assertTrue(textExists(it.window.decorView, "Contacts")) }
+            assertDraft("+1 (202) 555-0132")
+            tab("contacts")
             scenario.recreate()
-            scenario.onActivity { assertTrue(textExists(it.window.decorView, "Contacts stay on your device")) }
-            composeRule.onNodeWithText("Keypad").performClick()
-            scenario.onActivity { activity ->
-                val restored = descendants(activity.window.decorView)
-                    .filterIsInstance<EditText>().first()
-                assertEquals("+1 (202) 555-0132", restored.text.toString())
-            }
-        } finally { scenario.close() }
+            composeRule.onNodeWithText("See your people here").assertIsDisplayed()
+            tab("keypad")
+            assertDraft("+1 (202) 555-0132")
+        }
     }
 
     @Test fun rotationDoesNotReapplyOriginalTelIntentOverDraft() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
-        val intent = Intent(Intent.ACTION_DIAL, Uri.parse("tel:5550100")).apply {
-            setClass(context, DialerActivity::class.java)
-        }
-        val scenario = ActivityScenario.launch<DialerActivity>(intent)
-        try {
-            scenario.onActivity { activity ->
-                val keypad = descendants(activity.window.decorView)
-                    .filterIsInstance<EditText>().first()
-                assertEquals("5550100", keypad.text.toString())
-                keypad.setText("5550199")
-            }
+        val intent = Intent(Intent.ACTION_DIAL, Uri.parse("tel:5550100")).setClass(context, DialerActivity::class.java)
+        ActivityScenario.launch<DialerActivity>(intent).use { scenario ->
+            assertDraft("5550100")
+            number().performTextReplacement("5550199")
             scenario.recreate()
-            scenario.onActivity { activity ->
-                val keypad = descendants(activity.window.decorView)
-                    .filterIsInstance<EditText>().first()
-                assertEquals("5550199", keypad.text.toString())
-            }
-        } finally { scenario.close() }
+            assertDraft("5550199")
+        }
     }
 
-    @Test fun keypadDigitsDeleteAndLongPressZeroAreAccessibleWithoutCalling() {
-        val scenario = ActivityScenario.launch(DialerActivity::class.java)
-        try {
-            fun assertDraft(expected: String) = scenario.onActivity { activity ->
-                assertEquals(expected, descendants(activity.window.decorView).filterIsInstance<EditText>().first().text.toString())
-            }
+    @Test fun keypadDigitsDeleteAndHoldingZeroWorkWithoutCalling() {
+        ActivityScenario.launch(DialerActivity::class.java).use {
             assertDraft("")
-            composeRule.onNodeWithContentDescription("2, ABC").performClick()
-            composeRule.onNodeWithContentDescription("3, DEF").performClick()
-            composeRule.onNodeWithContentDescription("Zero. Long press for plus").performClick()
+            press("2, ABC"); press("3, DEF"); press("Zero. Hold for plus")
             assertDraft("230")
-            scenario.onActivity { button(it.window.decorView, "⌫").performClick() }
+            press("Delete last digit")
             assertDraft("23")
-            composeRule.onNodeWithContentDescription("Zero. Long press for plus")
-                .performSemanticsAction(SemanticsActions.OnLongClick)
+            hold("Zero. Hold for plus")
             assertDraft("23+")
-            scenario.onActivity { assertTrue(button(it.window.decorView, "⌫").performLongClick()) }
+            hold("Delete last digit")
             assertDraft("")
-        } finally { scenario.close() }
+        }
     }
 
+    @Test fun digitsGoWhereTheCursorIs() {
+        ActivityScenario.launch(DialerActivity::class.java).use {
+            press("2, ABC"); press("4, GHI")
+            number().performTextInputSelection(TextRange(1))
+            press("3, DEF")
+            assertDraft("234")
+            press("Delete last digit")
+            assertDraft("24")
+        }
+    }
 }

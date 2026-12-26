@@ -51,7 +51,7 @@ ensure_rendered_keypad() {
     if adb_target shell uiautomator dump /sdcard/window.xml >/dev/null 2>&1; then
       xml="$(adb_target shell cat /sdcard/window.xml 2>/dev/null || true)"
     fi
-    if [[ "$xml" == *"Call a number"* && "$xml" == *"Place phone call"* ]]; then
+    if [[ "$xml" == *"Type a name or a number"* && "$xml" == *"Place phone call"* ]]; then
       sleep 1
       return 0
     fi
@@ -107,18 +107,18 @@ if (( api >= 29 )); then
   adb_target exec-out screencap -p > "$screens/keypad-dark-android-$api.png"
 fi
 
-# The call screen in every state, with invented people. Gradle removes the test app and its
-# pictures after its own run, so this repeats that one test class and keeps the pictures.
+# The call screen and the main screens in every state, with invented people. Gradle removes the test app and its
+# pictures after its own run, so this repeats these two test classes and keeps the pictures.
 if (( api >= 29 )); then adb_target shell cmd uimode night no >/dev/null; fi
 adb_target install -r "$repo_root/dialer/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk"
-states="$(adb_target shell am instrument -w -e class com.goreecloud.dialer.CallScreenTest \
+states="$(adb_target shell am instrument -w -e class com.goreecloud.dialer.CallScreenTest,com.goreecloud.dialer.MainScreensTest \
   com.goreecloud.dialer.test/androidx.test.runner.AndroidJUnitRunner)"
 printf '%s\n' "$states"
 grep -q '^OK (' <<< "$states"
 adb_target pull /sdcard/Android/data/com.goreecloud.dialer/files/screenshots "$screens/call-states-android-$api" || true
 while IFS= read -r picture; do
   python3 "$repo_root/dialer/ci/picture-colors.py" "$picture"
-done < <(find "$screens/call-states-android-$api" -name 'call-*.png' | sort)
+done < <(find "$screens/call-states-android-$api" \( -name 'call-*.png' -o -name 'main-*.png' \) | sort)
 
 # A simulated call from the emulator's own modem, from an invented contact with a drawn face.
 if (( api >= 29 )); then
