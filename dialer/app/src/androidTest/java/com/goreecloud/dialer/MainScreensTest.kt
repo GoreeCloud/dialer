@@ -56,10 +56,10 @@ class MainScreensTest {
 
     private fun person(id: String, name: String, detail: String = "(312) 555-0142", tint: PersonTint = PersonTint.of(name)) =
         PersonLine(id, name, detail, tint, name.split(' ').take(2).joinToString("") { it.take(1) }, if (name == "Nora Field") face else null)
-    private val june = person("f0", "Grandma June", "(312) 555-0110", PersonTint.Plum)
-    private val nora = person("f1", "Nora Field", tint = PersonTint.Coral)
-    private val theo = person("f2", "Theo Brandt", "(312) 555-0127", PersonTint.Leaf)
-    private val mateo = person("f3", "Mateo Ruiz", "2 numbers", PersonTint.Amber)
+    private val june = person("f0", "Grandma June", "(312) 555-0110")
+    private val nora = person("f1", "Nora Field")
+    private val theo = person("f2", "Theo Brandt", "(312) 555-0127")
+    private val mateo = person("f3", "Mateo Ruiz", "2 numbers")
     private val keypad = KeypadView(emptyList(), listOf(june, nora, theo, mateo), mapOf(2 to june, 5 to theo))
     private val typed = keypad.copy(matches = listOf(nora.copy(id = "m0", nameMark = 0..2), person("m1", "Moss Hardware", "(312) 555-0119").copy(nameMark = 0..2),
         person("m2", "Harbor Clinic", "(667) 555-0175").copy(detailMark = 1..3)))

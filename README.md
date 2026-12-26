@@ -1,7 +1,7 @@
 # GoreeCloud Dialer
 
-**Internal document revision:** rev.3  
-**Last edited:** 2026-12-25T21:00:00-06:00
+**Internal document revision:** rev.4  
+**Last edited:** 2026-12-26T04:42:35-06:00
 
 Native, open-source Android phone application for the GoreeCloud family ecosystem, inspired by the usability of Samsung Phone and Google Phone without copying proprietary code or artwork.
 
@@ -17,11 +17,11 @@ Native, open-source Android phone application for the GoreeCloud family ecosyste
 
 ## Provenance
 
-Standalone source snapshot of the existing MIT-licensed GoreeCloud Android Defaults dialer at historical commit `414e407dc2002555e2dea840ef2af1291bf0a2cf`. That repository was deleted on December 12, 2026, so the commit can no longer be opened. The shared [GoreeCloud UI 1.3.0](https://github.com/GoreeCloud/gc-ui/releases/tag/v1.3.0) library (MIT) is pinned by checksum. The standalone preview uses canonical Lagoon tokens for native Views and the Compose keypad tiles, call-history overview and privacy panel. The number editor, navigation and other screens remain native Views.
+Standalone source snapshot of the existing MIT-licensed GoreeCloud Android Defaults dialer at historical commit `414e407dc2002555e2dea840ef2af1291bf0a2cf`. That repository was deleted on December 12, 2026, so the commit can no longer be opened. The shared [GoreeCloud UI 1.3.0](https://github.com/GoreeCloud/gc-ui/releases/tag/v1.3.0) library (MIT) is pinned by checksum. Since 0.4.0-dev Keypad, Recents, People, Settings and their pages are Compose screens in the Lagoon colors. The call screen, one person's page and Android's own dialogs are native Views.
 
 ## Roadmap
 
-- Full canonical Compose migration and accessibility acceptance.
+- Move the remaining native Views to Compose, and accessibility acceptance.
 - Qualify opt-in local screening on physical devices before considering hard blocking or additional caller-intelligence policies.
 - SIM choice, voicemail access, richer contacts and call history.
 - Optional on-device caller intelligence, subject to device capability, privacy and consent.
@@ -109,3 +109,17 @@ The call screen is new, after the drawings the founder approved on December 25, 
 - **Memory only:** what was looked up is kept for the live call and dropped when it ends. No new permission, no network request.
 
 Checked in CI with invented people: every state of the screen, and a simulated call on Android 15 and 16. Not checked: a real phone or carrier. Icons on this screen come from Keyline (MIT, notice in assets/licenses). Call recording is not part of this version.
+
+### 0.4.0-dev new Keypad, Recents, People and Settings
+
+The four main screens are new, after the drawings the founder approved on December 25, 2026. Earlier sections on this page describe how older versions looked.
+
+- **Keypad:** type a name or a number. Matches show on top with the matching part marked. Favorites, voicemail and speed dial are there while nothing is typed. Holding 2 to 9 brings up its person and never calls by itself.
+- **Recents:** calls by day with All, Missed, Incoming and Outgoing. Tap a call for Message, All calls and Person.
+- **People:** favorites, search, a letter index, and whose people to show.
+- **Settings:** plain pages for calls, speed dial, quiet callers, contacts and what Dialer can see. "Radicale" is now called the family book.
+- **Colors:** a person without a photo has the same color on every screen, worked out from the name.
+- **Large text:** rows grow and times move to their own line, so names stay readable. On the keypad the size stops at 1.5 times so Call stays on the screen.
+- **Unchanged:** calling, permissions, emergency routing, storage and network use. No new permission.
+
+Checked in CI with invented people on Android 8, 15 and 16, in light, dark and large text, and with a simulated call on Android 15 and 16. Not checked: a real phone with a SIM, a screen reader used by a person, or a carrier. Icons come from Keyline (MIT, notice in assets/licenses).

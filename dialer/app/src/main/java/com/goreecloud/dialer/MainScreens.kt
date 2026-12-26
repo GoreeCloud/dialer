@@ -211,7 +211,7 @@ private fun Avatar(initials: String?, tint: PersonTint, photo: ImageBitmap?, siz
     if (photo != null) Image(photo, null, Modifier.size(size).clip(CircleShape), contentScale = ContentScale.Crop)
     else Box(Modifier.size(size).background(Color(if (paint.dark) tint.dark else tint.light), CircleShape), contentAlignment = Alignment.Center) {
         if (initials != null) Text(initials, Modifier.clearAndSetSemantics {}, color = paint.text, fontWeight = FontWeight.SemiBold,
-            fontSize = with(LocalDensity.current) { (size * .34f).toSp() }, style = MaterialTheme.typography.bodyLarge, maxLines = 1)
+            fontSize = with(LocalDensity.current) { (size * .34f).toSp() }, lineHeight = with(LocalDensity.current) { (size * .42f).toSp() }, style = MaterialTheme.typography.bodyLarge, maxLines = 1)
         else Icon(painterResource(R.drawable.call_circle_user), null, Modifier.size(size * .52f), tint = paint.soft)
     }
 }
@@ -328,7 +328,7 @@ private fun Keypad(view: KeypadView, ui: MainUi, actions: MainActions) {
                 }
                 Column(Modifier.weight(1f).fillMaxHeight()) { Keys(view, ui, actions, Modifier.weight(1f)); CallRow(ui, actions) }
             } else Column(Modifier.fillMaxSize()) {
-                Box(Modifier.fillMaxWidth().height((room * 64).dp).padding(top = 4.dp)) { Suggestions(view, ui, actions, room, room == 3) }
+                Box(Modifier.fillMaxWidth().height(if (room == 1) 80.dp else (room * 64).dp).padding(top = 4.dp)) { Suggestions(view, ui, actions, room, room == 3) }
                 Number(ui, actions, 76.dp)
                 Keys(view, ui, actions, Modifier.weight(1f))
                 CallRow(ui, actions)
@@ -341,8 +341,10 @@ private fun Keypad(view: KeypadView, ui: MainUi, actions: MainActions) {
 private fun Suggestions(view: KeypadView, ui: MainUi, actions: MainActions, room: Int, pills: Boolean) {
     Column(Modifier.fillMaxWidth()) {
         if (ui.draft.text.isNotEmpty()) {
-            view.matches.take(room).forEachIndexed { index, person ->
-                PersonRow(person, 63.dp, index < minOf(room, view.matches.size) - 1, { actions.useMatch(person.id) }, null) { actions.callPerson(person.id) }
+            // Larger text needs taller rows: show one person less instead of cutting one off.
+            val shown = view.matches.take(if (LocalDensity.current.fontScale > 1.15f) maxOf(1, room - 1) else room)
+            shown.forEachIndexed { index, person ->
+                PersonRow(person, 63.dp, index < shown.size - 1, { actions.useMatch(person.id) }, null) { actions.callPerson(person.id) }
             }
             return@Column
         }
@@ -549,6 +551,8 @@ private fun CallRowLine(call: CallLine, open: Boolean, line: Boolean, onOpen: ()
     val paint = LocalPaint.current
     val missed = call.kind == CallKind.Missed
     val ink = if (missed) paint.no else paint.soft
+    // With large text the time gets its own line, so the name keeps the whole width.
+    val large = LocalDensity.current.fontScale >= 1.3f
     Row(Modifier.fillMaxWidth().heightIn(min = 66.dp), verticalAlignment = Alignment.CenterVertically) {
         Row(Modifier.weight(1f).clip(RoundedCornerShape(16.dp)).clickable(role = Role.Button, onClickLabel = if (open) "Close" else "More", onClick = onOpen)
             .semantics { stateDescription = if (open) "Open" else "Closed" }.padding(vertical = 6.dp),
@@ -563,8 +567,9 @@ private fun CallRowLine(call: CallLine, open: Boolean, line: Boolean, onOpen: ()
                     Icon(painterResource(call.kind.icon), null, Modifier.size(16.dp), tint = ink)
                     Words(call.kind.label + call.length?.let { " · $it" }.orEmpty(), 14, ink, if (missed) FontWeight.SemiBold else FontWeight.Normal)
                 }
+                if (large) Words(call.time, 14, paint.soft)
             }
-            Words(call.time, 14, paint.soft)
+            if (!large) Words(call.time, 14, paint.soft)
         }
         if (call.callable) RoundIcon(R.drawable.call_phone, "Call ${call.title}", paint.brand) { actions.callBack(call.id) }
         else Spacer(Modifier.size(48.dp))
@@ -619,6 +624,7 @@ private fun People(view: PeopleView, actions: MainActions) {
                     Heading("Choose someone for ${view.pickingFor}", Modifier.padding(top = 6.dp))
                     Quiet("Type a number", icon = R.drawable.call_keypad, onClick = actions::typeNumberForSpeedDial)
                 } else Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.Top) {
+                    val large = LocalDensity.current.fontScale >= 1.3f
                     Column(Modifier.weight(1f)) {
                         Heading("People")
                         if (view.allowed || view.connected) Row(Modifier.clip(RoundedCornerShape(12.dp)).clickable(role = Role.Button, onClickLabel = "Choose whose people to show",
@@ -626,8 +632,9 @@ private fun People(view: PeopleView, actions: MainActions) {
                             horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                             Words(view.source, 14, paint.text, FontWeight.SemiBold, Modifier.weight(1f, fill = false))
                             Icon(painterResource(R.drawable.ui_chevron_down), null, Modifier.size(16.dp), tint = paint.soft)
-                            if (view.updated != null) Words(view.updated, 14, paint.soft)
+                            if (view.updated != null && !large) Words(view.updated, 14, paint.soft)
                         }
+                        if (view.updated != null && large && (view.allowed || view.connected)) Words(view.updated, 14, paint.soft)
                     }
                     RoundIcon(R.drawable.ui_external, "Open Contacts", onClick = actions::openContacts)
                     RoundIcon(R.drawable.call_user_plus, "New contact", onClick = actions::newPerson)

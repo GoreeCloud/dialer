@@ -9,8 +9,8 @@ An independently buildable **native Kotlin Android** phone app in the dedicated 
 - Optional, on-device contacts and T9/number search, contact-provider creation hand-off, contact calling/SMS, and local recent-call number search with All/Missed/Incoming/Outgoing/Declined filters (last 150 accessible records).
 - Contacts and Call Log provider queries use a serial background executor, cancellation signals, loading/error states, permission rechecks and request-generation guards to prevent stale Activity callbacks. No raw provider results are written to persistent app storage.
 - Telecom/CallLog presentation flags are respected for private/withheld caller IDs. Call notifications name a saved contact only as described under 0.3.8-dev, and never contain a number.
-- Light/dark app-local GoreeCloud UI semantic mappings, touch-friendly native controls, labels, and in-call state handling.
-- GoreeShield: no Internet or trackers, no recording, no background contact uploads, opt-in runtime access to contacts/call history, cloud/transfer backup exclusion.
+- Light/dark app-local GoreeCloud UI semantic mappings, touch-friendly controls, labels, and in-call state handling.
+- GoreeShield: no trackers, Internet only for the family book a person connects, no recording, no background contact uploads, opt-in runtime access to contacts/call history, cloud/transfer backup exclusion.
 - Wardveil: signature/system-bound `BIND_INCALL_SERVICE`, non-exported notification receiver, input normalization, and no direct user-data network egress.
 
 ## Build
@@ -80,13 +80,13 @@ The broader product proposal includes hard call blocking, automated on-device sp
 
 ## First verified-scope Compose migration slice — work in progress
 
-The **Settings → Privacy and safety panel** was the first Compose migration slice inside the existing Android View screen. The app uses the shared [GoreeCloud UI 1.3.0](https://github.com/GoreeCloud/gc-ui/releases/tag/v1.3.0) Android library, pinned by checksum, using system light/dark appearance, the Lagoon palette, rounded surfaces and reduced-motion fallback. This does **not** mean the Dialer's primary UI is already Jetpack Compose: the number editor, contacts, recents, Phone role and Telecom call screens remain native Views and must be migrated under [issue #84](https://github.com/GoreeCloud/android-defaults/issues/84).
+The **Settings → Privacy and safety panel** was the first Compose migration slice inside the existing Android View screen. The app uses the shared [GoreeCloud UI 1.3.0](https://github.com/GoreeCloud/gc-ui/releases/tag/v1.3.0) Android library, pinned by checksum, using system light/dark appearance, the Lagoon palette, rounded surfaces and reduced-motion fallback. **Since 0.4.0-dev** Keypad, Recents, People, Settings and their pages are Compose (`MainScreens.kt`, with their data in `MainModels.kt`), and the old privacy panel and keypad tiles are gone. The call screen, one person's page and dialogs remain native Views and are tracked under [issue #84](https://github.com/GoreeCloud/android-defaults/issues/84).
 
 The activity now uses AndroidX `ComponentActivity` for the supported ComposeView lifecycle; Phone-role requests, contacts/call-log permissions, calling/DTMF, provider reads, save-state, local favorites, emergency-routing delegation and notification paths are **unchanged**. This is a preview, not a certified Phone replacement. AGP 9.2.0, Gradle 9.4.1, Android SDK 37.1 and Kotlin Compose plugin 2.2.10 are used to compile the canonical source; `minSdk=26` and `targetSdk=35` stay unchanged. CI must pass Kotlin, lint, APK permission and API 26/35/36 disposable emulator tests. Physical carrier and emergency-safety acceptance remain unverified.
 
 ## Standalone 0.2.2-dev — Compose keypad and local screening
 
-The keypad tile grid uses the pinned GoreeCloud UI Compose module and Lagoon accent.
+(History. 0.4.0-dev replaced this keypad.) The keypad tile grid uses the pinned GoreeCloud UI Compose module and Lagoon accent.
 The native number editor, delete/long-press clear, T9 results, call bar and
 existing Telecom dispatch are retained. Compose semantics expose digit and letter
 labels and long-press zero; instrumentation exercises digit insertion and deletion.
