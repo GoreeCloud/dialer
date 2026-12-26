@@ -1,5 +1,6 @@
 package com.goreecloud.dialer
 
+import android.app.KeyguardManager
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -7,6 +8,7 @@ import android.app.PendingIntent
 import android.app.Person
 import android.content.Context
 import android.content.Intent
+import android.graphics.drawable.Icon
 import android.net.Uri
 import android.telecom.CallAudioState
 import android.os.Build
@@ -133,9 +135,10 @@ class PhoneInCallService : InCallService() {
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
+        val person = callerFor(call, token, ringing)
         val builder = Notification.Builder(this, CHANNEL)
             .setSmallIcon(R.drawable.ic_phone)
-            .setContentTitle(if (ringing) "Incoming phone call" else "Phone call")
+            .setContentTitle(person?.name ?: if (ringing) "Incoming phone call" else "Phone call")
             .setContentText(if (ringing) "Answer or decline" else "Tap for call controls")
             .setCategory(Notification.CATEGORY_CALL)
             .setVisibility(Notification.VISIBILITY_PRIVATE)
@@ -152,9 +155,10 @@ class PhoneInCallService : InCallService() {
         val answer = actionIntent(CallActionReceiver.ANSWER, 12, token)
         val hangup = actionIntent(CallActionReceiver.END, 13, token)
         if (Build.VERSION.SDK_INT >= 31) {
-            // Native CallStyle is system-ranked on Android 12+. Keep caller data
-            // out of the shade; callers with withheld numbers remain private.
-            val caller = Person.Builder().setName("Phone call").build()
+            // Native CallStyle is system-ranked on Android 12+. It names a saved contact only when
+            // CallPresentation allows it; everybody else stays "Phone call".
+            val caller = Person.Builder().setName(person?.name ?: "Phone call")
+                .apply { person?.thumb?.let { setIcon(Icon.createWithBitmap(it)) } }.build()
             builder.setStyle(if (ringing) {
                 Notification.CallStyle.forIncomingCall(caller, decline, answer)
             } else {
@@ -178,6 +182,16 @@ class PhoneInCallService : InCallService() {
             // A revoked notification permission should not crash Telecom.
             // The system's own fallback behavior must be tested on devices.
         }
+    }
+
+    /** The saved contact on this call, or null when nobody may be named here. */
+    private fun callerFor(call: Call, token: String, ringing: Boolean): CallerFace? {
+        val shared = call.details?.handlePresentation == TelecomManager.PRESENTATION_ALLOWED
+        val number = call.details?.handle?.schemeSpecificPart.orEmpty()
+        if (shared && number.isNotBlank()) CallerFaces.request(this, token, number)
+        val unlocked = getSystemService(KeyguardManager::class.java)?.isKeyguardLocked == false
+        val named = CallPresentation.nameInNotification(unlocked, ringing, shared, CallLook(this).showWhenLocked)
+        return CallerFaces.face(token)?.takeIf { named && it.name != null }
     }
 
     private fun actionIntent(action: String, code: Int, token: String): PendingIntent =

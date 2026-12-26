@@ -19,4 +19,28 @@ class CallPresentationTest {
         org.junit.Assert.assertFalse(CallPresentation.revealIdentity(true, false))
         org.junit.Assert.assertTrue(CallPresentation.revealIdentity(true, true))
     }
+    @Test fun lockedPhoneShowsTheCallerOnlyWhenTheOwnerAllowsIt() {
+        assertTrue(CallPresentation.revealIdentity(false, true, shownWhenLocked = true))
+        assertFalse(CallPresentation.revealIdentity(false, true, shownWhenLocked = false))
+        // A withheld caller stays withheld, whatever the setting.
+        assertFalse(CallPresentation.revealIdentity(false, false, shownWhenLocked = true))
+        assertFalse(CallPresentation.revealIdentity(true, false, shownWhenLocked = true))
+    }
+    @Test fun notificationNamesNobodyWhoCouldAppearOnALockedPhoneAgainstTheSetting() {
+        assertTrue(CallPresentation.nameInNotification(true, true, true, false))
+        assertFalse(CallPresentation.nameInNotification(true, false, true, false))
+        assertFalse(CallPresentation.nameInNotification(false, true, true, false))
+        assertTrue(CallPresentation.nameInNotification(false, false, true, true))
+        assertFalse(CallPresentation.nameInNotification(true, true, false, true))
+    }
+    @Test fun clockIsShortUntilAnHour() {
+        assertEquals("00:00", CallPresentation.clock(-5))
+        assertEquals("04:12", CallPresentation.clock(252_900))
+        assertEquals("1:00:01", CallPresentation.clock(3_601_000))
+    }
+    @Test fun onlyTwoWordNamesAreStacked() {
+        assertEquals("Nora\nField", CallPresentation.stacked(" Nora  Field "))
+        assertEquals("Nora", CallPresentation.stacked("Nora"))
+        assertEquals("Maria del Mar", CallPresentation.stacked("Maria del Mar"))
+    }
 }

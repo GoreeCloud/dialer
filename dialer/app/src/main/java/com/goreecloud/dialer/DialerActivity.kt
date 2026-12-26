@@ -3,6 +3,7 @@ package com.goreecloud.dialer
 import android.Manifest
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
+import androidx.activity.enableEdgeToEdge
 import android.app.AlertDialog
 import android.app.role.RoleManager
 import android.content.Intent
@@ -43,6 +44,7 @@ import android.widget.ScrollView
 import android.widget.TextView
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.ViewCompositionStrategy
+import androidx.core.view.WindowCompat
 import com.goreecloud.ui.material3.GoreeCloudExpressiveTheme
 import com.goreecloud.ui.material3.GoreeAccent
 
@@ -70,6 +72,15 @@ class DialerActivity : ComponentActivity() {
     private var recentSearch = ""
     private var recentFilter = "All"
     private var openDtmfOnNextRender = false
+    private val callLook by lazy { CallLook(applicationContext) }
+    /** One call screen for the life of a call; new call states only change what it shows. */
+    private val callUi = CallUi()
+    private var callHost: ComposeView? = null
+    private var callUiToken: String? = null
+    private var fullBleed = false
+    private val toneHandler = android.os.Handler(android.os.Looper.getMainLooper())
+    private var pendingToneStop: Runnable? = null
+    private var dialedAt = 0L
     // Android providers may be slow. Never run Contacts/CallLog queries during a
     // frame. A single bounded worker serializes access and generations discard
     // callbacks from permission changes, Activity recreation, or stale reads.
@@ -113,6 +124,8 @@ class DialerActivity : ComponentActivity() {
     private var remoteContacts: List<Contact> = emptyList()
     private var combinedNameIndex: Map<String, String> = emptyMap()
     private var combinedPhotoIndex: Map<String, android.graphics.Bitmap> = emptyMap()
+    private var sharpPhotoIndex: Map<String, EmbeddedContactPhoto> = emptyMap()
+    private val country by lazy { CallerFaces.country(applicationContext) }
     private var callerNameIndex: Map<String, String> = emptyMap()
     private var contactsLoading = false
     private var contactsFailed = false
@@ -123,18 +136,17 @@ class DialerActivity : ComponentActivity() {
     private var recentsFailed = false
     private var recentsCancellation: CancellationSignal? = null
     private val recentsGeneration = RequestGeneration()
-    private var dtmfDialog: AlertDialog? = null
-    private var dtmfValid: (() -> Boolean)? = null
     private val refreshCalls: () -> Unit = {
         runOnUiThread {
-            if (dtmfValid?.invoke() == false) dtmfDialog?.dismiss()
             if (screen == "call" && CallSession.foreground() == null) screen = "keypad"
             render()
         }
     }
 
     private data class Contact(val name: String, val number: String, val id: Long,
-        val remote: RadicaleCard? = null, val photo: android.graphics.Bitmap? = null)
+        val remote: RadicaleCard? = null, val photo: android.graphics.Bitmap? = null,
+        /** The photo as the address book stores it. Decoded only for a live call. */
+        val source: EmbeddedContactPhoto? = null)
     private data class Recent(val number: String, val type: Int, val whenMs: Long,
         val seconds: Long, val presentation: Int) {
         fun visibleNumber(): String =
@@ -142,6 +154,7 @@ class DialerActivity : ComponentActivity() {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         if (savedInstanceState != null) {
             // Only Activity-owned UI state is restored. Provider contents and
@@ -149,7 +162,7 @@ class DialerActivity : ComponentActivity() {
             screen = savedInstanceState.getString(STATE_SCREEN, "keypad")
                 .takeIf { it in listOf("keypad", "recents", "contacts", "settings", "call") }
                 ?: "keypad"
-            settingsSection = savedInstanceState.getString("settings_section", "").takeIf { it in listOf("phone", "screening", "permissions", "privacy", "radicale") } ?: ""
+            settingsSection = savedInstanceState.getString("settings_section", "").takeIf { it in listOf("calls", "phone", "screening", "permissions", "privacy", "radicale") } ?: ""
             radicaleReturnScreen = savedInstanceState.getString("radicale_return", "settings").takeIf { it == "contacts" } ?: "settings"
             showCallOverview = savedInstanceState.getBoolean("call_overview", false)
             enteredNumber = savedInstanceState.getString(STATE_DRAFT, "")
@@ -168,7 +181,8 @@ class DialerActivity : ComponentActivity() {
                 val top: Int
                 val bottom: Int
                 if (Build.VERSION.SDK_INT >= 30) {
-                    val bars = insets.getInsets(WindowInsets.Type.systemBars())
+                    val bars = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout() or
+                        WindowInsets.Type.ime())
                     top = bars.top
                     bottom = bars.bottom
                 } else {
@@ -177,14 +191,22 @@ class DialerActivity : ComponentActivity() {
                     @Suppress("DEPRECATION")
                     bottom = insets.systemWindowInsetBottom
                 }
-                view.setPadding(0, top, 0, bottom)
+                // A call draws behind the system bars and keeps its own distance from them.
+                if (fullBleed) view.setPadding(0, 0, 0, 0) else view.setPadding(0, top, 0, bottom)
                 insets
             }
         }
         setContentView(root)
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
-                if (screen == "profile") {
+                if (screen == "call" && callUi.soundOpen) {
+                    callUi.soundOpen = false
+                } else if (screen == "call" && callUi.keypad) {
+                    callUi.keypad = false; callUi.typed = ""
+                } else if (screen == "call" && CallSession.foreground()?.state.let { it != null && it != Call.STATE_RINGING }) {
+                    // The call goes on; the keypad offers the way back to it.
+                    screen = "keypad"; render()
+                } else if (screen == "profile") {
                     screen = "contacts"; selectedProfile = null; render()
                 } else if (screen == "settings" && settingsSection == "radicale") {
                     leaveRadicaleSettings()
@@ -249,7 +271,8 @@ class DialerActivity : ComponentActivity() {
 
     override fun onStop() {
         CallSession.stopObserving(refreshCalls)
-        dtmfDialog?.dismiss()
+        stopTone()
+        callUi.closeAll()
         super.onStop()
     }
 
@@ -287,10 +310,13 @@ class DialerActivity : ComponentActivity() {
         rememberedLogin = null
         remoteContacts = emptyList()
         combinedPhotoIndex = emptyMap()
+        sharpPhotoIndex = emptyMap()
         combinedNameIndex = emptyMap()
         pendingLegacyClient?.close()
         pendingLegacyClient = null
         RadicaleVault.invalidate(remoteLease)
+        stopTone()
+        callHost = null
         remoteWorker.shutdownNow()
         providerExecutor.shutdownNow()
         super.onDestroy()
@@ -352,6 +378,12 @@ class DialerActivity : ComponentActivity() {
         refreshRecentIdentities = null
         if (screen != "profile") selectedProfile = null
         if (screen == "profile" && selectedProfile == null) screen = "contacts"
+        val live = CallSession.foreground()
+        if (screen == "call" && live != null && live.state != Call.STATE_SELECT_PHONE_ACCOUNT) {
+            showCallScreen(live)
+            return
+        }
+        leaveCallScreen()
         root.removeAllViews()
         val largeText = resources.configuration.fontScale >= 1.3f
         val header = column(0).apply { setPadding(dp(20), dp(8), dp(20), dp(10)) }
@@ -506,174 +538,192 @@ class DialerActivity : ComponentActivity() {
 
     }
 
+    /** Only for the moments without a live call on screen: just dialed, or Android asks for a SIM. */
     private fun renderCall(body: LinearLayout) {
         val call = CallSession.foreground()
-        if (call == null) {
-            body.addView(label("No call in progress", 20f, R.color.text_main, true))
-            body.addView(label("Return to the keypad to place a call.", 15f, R.color.text_soft))
-            return
-        }
-        if (call.state == Call.STATE_SELECT_PHONE_ACCOUNT) {
+        if (call != null && call.state == Call.STATE_SELECT_PHONE_ACCOUNT) {
             renderTelecomAccountSelection(call, body)
             return
         }
+        val justDialed = android.os.SystemClock.elapsedRealtime() - dialedAt < 10_000L && dialedAt > 0L
+        body.addView(label(if (justDialed) "Calling…" else "No call in progress", 20f, R.color.text_main, true))
+        body.addView(label(if (justDialed) "Android is connecting your call." else "Return to the keypad to place a call.", 15f, R.color.text_soft))
+    }
+
+    private fun leaveCallScreen() {
+        if (callHost == null && !fullBleed) return
+        stopTone()
+        callHost = null
+        callUiToken = null
+        callUi.closeAll()
+        callUi.view = null
+        fullBleed = false
+        systemBarIcons(dark = !nightMode())
+        root.requestApplyInsets()
+    }
+
+    private fun showCallScreen(call: Call) {
         val token = CallSession.token(call)
-        val renderedState = call.state
-        val ringing = renderedState == Call.STATE_RINGING
-        // Respect the carrier/Telecom presentation flags, including withheld callers.
-        val presentation = call.details.handlePresentation
-        // Fail closed when keyguard state is unavailable. Do not resolve or
-        // display any caller identity over the lock screen.
+        if (callUiToken != token) {
+            stopTone()
+            callUi.closeAll()
+            callUiToken = token
+        }
+        val view = callView(call, token)
+        if (!view.canType && callUi.keypad) { stopTone(); callUi.keypad = false; callUi.typed = "" }
+        if (openDtmfOnNextRender && call.state != Call.STATE_RINGING) {
+            openDtmfOnNextRender = false
+            if (view.canType) callUi.keypad = true
+        }
+        callUi.view = view
+        systemBarIcons(dark = !(view.photo != null && view.fullPhoto) && !nightMode())
+        if (callHost?.parent === root) return
+        fullBleed = true
+        root.removeAllViews()
+        root.requestApplyInsets()
+        val host = ComposeView(this).apply {
+            setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnDetachedFromWindow)
+            setContent {
+                GoreeCloudExpressiveTheme(accent = GoreeAccent.Lagoon, dynamicWallpaperColors = false,
+                    reduceMotion = !ValueAnimator.areAnimatorsEnabled()) { CallScreen(callUi, callActions) }
+            }
+        }
+        callHost = host
+        root.addView(host, LinearLayout.LayoutParams(-1, 0, 1f))
+    }
+
+    private fun nightMode(): Boolean = resources.configuration.uiMode and
+        android.content.res.Configuration.UI_MODE_NIGHT_MASK == android.content.res.Configuration.UI_MODE_NIGHT_YES
+
+    private fun systemBarIcons(dark: Boolean) {
+        WindowCompat.getInsetsController(window, window.decorView).apply {
+            isAppearanceLightStatusBars = dark
+            isAppearanceLightNavigationBars = dark
+        }
+    }
+
+    private fun callView(call: Call, token: String?): CallView {
+        val ringing = call.state == Call.STATE_RINGING
+        // Unknown keyguard state counts as locked.
         val unlocked = getSystemService(android.app.KeyguardManager::class.java)?.isKeyguardLocked == false
-        val canPresent = CallPresentation.revealIdentity(unlocked, presentation == TelecomManager.PRESENTATION_ALLOWED)
-        val number = if (canPresent) call.details.handle?.schemeSpecificPart.orEmpty() else ""
-        if (canPresent && number.isNotBlank() && allowed(Manifest.permission.READ_CONTACTS)) queryContacts()
-        val name = if (!unlocked) {
-            if (ringing) "Incoming caller" else "Phone call"
-        } else if (!canPresent) {
-            when (presentation) {
+        val presentation = call.details.handlePresentation
+        val shared = presentation == TelecomManager.PRESENTATION_ALLOWED
+        val hidden = !unlocked && !callLook.showWhenLocked
+        val reveal = CallPresentation.revealIdentity(unlocked, shared, callLook.showWhenLocked)
+        val number = if (reveal) call.details.handle?.schemeSpecificPart.orEmpty() else ""
+        if (reveal && token != null && number.isNotBlank()) {
+            CallerFaces.request(this, token, number)
+            val key = callerKey(number)
+            val known = key?.let { combinedNameIndex[it] }
+            if (key != null && known != null) CallerFaces.offer(this, token, known, sharpPhotoIndex[key])
+        }
+        val face = if (reveal) CallerFaces.face(token) else null
+        val person = face?.name ?: if (reveal) localCallerName(number) else null
+        val written = if (number.isBlank()) "" else
+            runCatching { android.telephony.PhoneNumberUtils.formatNumber(number, country?.uppercase(java.util.Locale.ROOT) ?: "") }.getOrNull() ?: number
+        val network = if (reveal) CallerIdentity.presentedName(
+            call.details.callerDisplayNamePresentation == TelecomManager.PRESENTATION_ALLOWED,
+            call.details.callerDisplayName?.toString()) else null
+        val name = when {
+            hidden -> if (ringing) "Incoming call" else "Phone call"
+            !shared -> when (presentation) {
                 TelecomManager.PRESENTATION_RESTRICTED -> "Private caller"
                 TelecomManager.PRESENTATION_PAYPHONE -> "Payphone"
                 else -> "Unknown caller"
             }
-        } else {
-            CallerIdentity.presentedName(
-                call.details.callerDisplayNamePresentation == TelecomManager.PRESENTATION_ALLOWED,
-                call.details.callerDisplayName?.toString()
-            ) ?: localCallerName(number) ?: number.ifEmpty { "Unknown caller" }
+            else -> person ?: network ?: written.ifBlank { "Unknown caller" }
         }
-        val state = when (call.state) {
-            Call.STATE_RINGING -> "Incoming call"
-            Call.STATE_ACTIVE -> "Connected"
-            Call.STATE_HOLDING -> "On hold"
-            Call.STATE_CONNECTING, Call.STATE_DIALING -> "Calling…"
-            Call.STATE_DISCONNECTING -> "Ending…"
-            else -> "Phone call"
-        }
-        val pane = column(22).apply {
-            background = rounded(R.color.surface, 26)
-            gravity = Gravity.CENTER_HORIZONTAL
-        }
-        pane.addView(label(state, 15f, R.color.brand, true).apply { gravity = Gravity.CENTER })
-        val photo = if (canPresent) callerPhoto(number) else null
-        val avatar = photo?.let(::photoView) ?: label(
-            if (canPresent && unlocked && name != number) initials(name) else "☎",
-            34f, R.color.brand, true).apply {
-            gravity = Gravity.CENTER
-            background = rounded(R.color.surface_tonal, 64)
-            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-        }
-        pane.addView(avatar, LinearLayout.LayoutParams(dp(104), dp(104)))
-        pane.addView(label(name, 28f, R.color.text_main, true).apply { gravity = Gravity.CENTER })
-        if (number.isNotBlank() && number != name) pane.addView(label(number, 16f, R.color.text_soft).apply { gravity = Gravity.CENTER })
-        if (call.state in setOf(Call.STATE_ACTIVE, Call.STATE_HOLDING)) {
-            val connectedAt = call.details.connectTimeMillis
-            val elapsed = CallPresentation.elapsedMillis(System.currentTimeMillis(), connectedAt)
-            if (elapsed != null) {
-                val timer = android.widget.Chronometer(this).apply {
-                    base = android.os.SystemClock.elapsedRealtime() - elapsed
-                    textSize = 19f
-                    setTextColor(color(R.color.text_soft))
-                    gravity = Gravity.CENTER
-                    addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
-                        override fun onViewAttachedToWindow(v: View) { start() }
-                        override fun onViewDetachedFromWindow(v: View) { stop() }
-                    })
-                }
-                pane.addView(timer)
-            }
-        }
-        body.addView(pane)
-        if (ringing) {
-            val choices = LinearLayout(this).apply {
-                orientation = if (resources.configuration.fontScale >= 1.3f) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
-            }
-            choices.addView(callAction("Decline", R.color.negative, R.color.on_negative) {
-                if (CallSession.all().any { it === call } && call.state == Call.STATE_RINGING) call.reject(false, null)
-            }, controlParams(choices, true))
-            choices.addView(callAction("Answer", R.color.positive, R.color.on_positive) {
-                if (CallSession.all().any { it === call } && call.state == Call.STATE_RINGING) call.answer(VideoProfile.STATE_AUDIO_ONLY)
-            }, controlParams(choices, false))
-            body.addView(choices.apply { topMargin(24) })
-            return
+        val line = when {
+            hidden -> if (ringing) "Unlock to see who it is" else ""
+            person != null -> listOfNotNull(face?.label?.takeIf { it.isNotBlank() }, written.takeIf { it.isNotBlank() }).joinToString(" · ")
+            network != null -> written
+            shared && number.isNotBlank() && allowed(Manifest.permission.READ_CONTACTS) -> "Not in your contacts"
+            else -> ""
         }
         val service = CallSession.service
-        val muted = if (Build.VERSION.SDK_INT >= 34) {
-            service?.mutedOnModernAndroid ?: false
-        } else service?.callAudioState?.isMuted ?: false
-        val controlGrid = column(10)
-        controlGrid.addView(twoActions(
-            (if (muted) "Unmute" else "Mute") to {
-                if (service == null || !currentAudioCall(service, call)) {
-                    showError("The call changed. Reopen its audio controls.")
-                } else {
-                    try {
-                        val current = if (Build.VERSION.SDK_INT >= 34) service.mutedOnModernAndroid else service.callAudioState?.isMuted
-                        if (current == null) showError("Android has not provided microphone state yet.")
-                        else { service.setMuted(!current); CallSession.changed() }
-                    } catch (_: RuntimeException) { showError("Android could not change microphone state.") }
-                }
-            },
-            "Audio output" to { showAudioRoutes(service, call) }
-        ))
-        if ((call.details.callCapabilities and Call.Details.CAPABILITY_HOLD) != 0 || call.state == Call.STATE_HOLDING) {
-            controlGrid.addView(twoActions(
-                (if (call.state == Call.STATE_HOLDING) "Resume" else "Hold") to {
-                    runCallControl(call, token, {
-                        CallControlPolicy.holdOrResume(renderedState, call.state, call.details.callCapabilities)
-                    }) {
-                        if (renderedState == Call.STATE_HOLDING) call.unhold() else call.hold()
-                    }
-                },
-                "Keypad (DTMF)" to { showDtmf(call, body) }
-            ))
-        } else {
-            controlGrid.addView(action("In-call keypad (DTMF)", R.color.surface_tonal, R.color.text_main) {
-                showDtmf(call, body)
-            })
-        }
-        body.addView(controlGrid.apply { topMargin(18) })
-        if (openDtmfOnNextRender && call.state != Call.STATE_RINGING) {
-            openDtmfOnNextRender = false
-            body.post { if (!isFinishing) showDtmf(call, body) }
-        }
-        if (call.state == Call.STATE_ACTIVE && service?.canAddCall() == true) {
-            body.addView(action("Add call", R.color.surface_tonal, R.color.text_main) {
-                enteredNumber = ""
-                screen = "keypad"
-                render()
-            }.apply { topMargin(10) })
-        }
+        val muted = if (Build.VERSION.SDK_INT >= 34) service?.mutedOnModernAndroid ?: false else service?.callAudioState?.isMuted ?: false
         val capabilities = call.details.callCapabilities
-        if ((capabilities and Call.Details.CAPABILITY_MERGE_CONFERENCE) != 0) {
-            body.addView(action("Merge conference", R.color.surface_tonal, R.color.text_main) {
-                runCallControl(call, token, {
-                    CallControlPolicy.conference(call.state, call.details.callCapabilities, Call.Details.CAPABILITY_MERGE_CONFERENCE)
-                }) { call.mergeConference() }
-            }.apply { topMargin(10) })
+        val other = CallSession.all().firstOrNull { it !== call && it.state == Call.STATE_HOLDING }
+        val merge = CallControlPolicy.conference(call.state, capabilities, Call.Details.CAPABILITY_MERGE_CONFERENCE)
+        val swapGroup = CallControlPolicy.conference(call.state, capabilities, Call.Details.CAPABILITY_SWAP_CONFERENCE)
+        val resumeOther = other != null && CallControlPolicy.resumeOther(call.state, other.state)
+        val held = if (!ringing && (other != null || merge || swapGroup)) {
+            val otherName = other?.let { heldName(it) }
+            HeldRow(otherName ?: if (other == null) "Other call" else "Second call", PersonTint.of(otherName), otherName?.let(::initials),
+                merge, resumeOther || swapGroup)
+        } else null
+        return CallView(
+            phase = when (call.state) {
+                Call.STATE_RINGING -> CallPhase.Ringing
+                Call.STATE_ACTIVE -> CallPhase.Active
+                Call.STATE_HOLDING -> CallPhase.Held
+                Call.STATE_DISCONNECTING, Call.STATE_DISCONNECTED -> CallPhase.Ending
+                else -> CallPhase.Calling
+            },
+            name = name, line = line,
+            tint = if (hidden) PersonTint.Sea else PersonTint.of(person),
+            initials = person?.let(::initials), photo = face?.image, fullPhoto = callLook.fullPhoto,
+            locked = !unlocked, hidden = hidden, connectedAt = call.details.connectTimeMillis, muted = muted,
+            sound = if (service != null && currentAudioCall(service, call)) soundChoices(service) else emptyList(),
+            canHold = call.state == Call.STATE_HOLDING ||
+                (call.state == Call.STATE_ACTIVE && (capabilities and Call.Details.CAPABILITY_HOLD) != 0),
+            canAdd = call.state == Call.STATE_ACTIVE && service?.canAddCall() == true,
+            canType = CallControlPolicy.dtmf(call.state), held = held)
+    }
+
+    private fun heldName(call: Call): String? {
+        if (call.details.handlePresentation != TelecomManager.PRESENTATION_ALLOWED) return null
+        val token = CallSession.token(call)
+        val number = call.details.handle?.schemeSpecificPart.orEmpty()
+        if (token != null && number.isNotBlank()) CallerFaces.request(this, token, number)
+        return CallerFaces.face(token)?.name ?: localCallerName(number)
+    }
+
+    /** Every button checks again that it still acts on the call it was drawn for. */
+    private val callActions = object : CallActions {
+        private fun current(): Call? = CallSession.callForToken(callUiToken)
+        override fun answer() { current()?.takeIf { it.state == Call.STATE_RINGING }?.answer(VideoProfile.STATE_AUDIO_ONLY) }
+        override fun decline() { current()?.takeIf { it.state == Call.STATE_RINGING }?.reject(false, null) }
+        override fun end() { current()?.takeIf { it.state != Call.STATE_DISCONNECTED }?.disconnect() }
+        override fun mute() {
+            val service = CallSession.service
+            val call = current()
+            if (service == null || call == null || !currentAudioCall(service, call)) { showError("The call changed. Try again."); return }
+            try {
+                val muted = if (Build.VERSION.SDK_INT >= 34) service.mutedOnModernAndroid else service.callAudioState?.isMuted
+                if (muted == null) showError("Android has not said yet whether the microphone is on.")
+                else { service.setMuted(!muted); CallSession.changed() }
+            } catch (_: RuntimeException) { showError("Android could not change the microphone.") }
         }
-        if ((capabilities and Call.Details.CAPABILITY_SWAP_CONFERENCE) != 0) {
-            body.addView(action("Swap conference", R.color.surface_tonal, R.color.text_main) {
-                runCallControl(call, token, {
-                    CallControlPolicy.conference(call.state, call.details.callCapabilities, Call.Details.CAPABILITY_SWAP_CONFERENCE)
-                }) { call.swapConference() }
-            }.apply { topMargin(10) })
+        override fun hold() {
+            val call = current() ?: return
+            val wasHeld = callUi.view?.phase == CallPhase.Held
+            runCallControl(call, callUiToken, {
+                CallControlPolicy.holdOrResume(if (wasHeld) Call.STATE_HOLDING else Call.STATE_ACTIVE, call.state, call.details.callCapabilities)
+            }) { if (wasHeld) call.unhold() else call.hold() }
         }
-        if (CallSession.all().size > 1) {
+        override fun addCall() {
+            if (current()?.state != Call.STATE_ACTIVE || CallSession.service?.canAddCall() != true) return
+            enteredNumber = ""
+            screen = "keypad"
+            render()
+        }
+        override fun merge() {
+            val call = current() ?: return
+            runCallControl(call, callUiToken, {
+                CallControlPolicy.conference(call.state, call.details.callCapabilities, Call.Details.CAPABILITY_MERGE_CONFERENCE)
+            }) { call.mergeConference() }
+        }
+        override fun swap() {
+            val call = current() ?: return
             val other = CallSession.all().firstOrNull { it !== call && it.state == Call.STATE_HOLDING }
-            if (other != null && renderedState == Call.STATE_ACTIVE) {
-                val otherToken = CallSession.token(other)
-                body.addView(action("Resume other call", R.color.surface_tonal, R.color.text_main) {
-                    runCallControl(call, token, {
-                        CallSession.callForToken(otherToken) === other &&
-                            CallControlPolicy.resumeOther(call.state, other.state)
-                    }) { other.unhold() }
-                }.apply { topMargin(10) })
-            }
+            if (other != null) runCallControl(call, callUiToken, { CallControlPolicy.resumeOther(call.state, other.state) }) { other.unhold() }
+            else runCallControl(call, callUiToken, {
+                CallControlPolicy.conference(call.state, call.details.callCapabilities, Call.Details.CAPABILITY_SWAP_CONFERENCE)
+            }) { call.swapConference() }
         }
-        body.addView(callAction("End call", R.color.negative, R.color.on_negative) {
-            if (CallSession.all().any { it === call }) call.disconnect()
-        }.apply { topMargin(22) })
+        override fun sound(id: String) { chooseSound(id) }
+        override fun tone(digit: Char) { sendTone(digit) }
     }
 
     private fun currentCallControl(call: Call, token: String?): Boolean =
@@ -692,137 +742,78 @@ class DialerActivity : ComponentActivity() {
         CallSession.service === service && CallSession.foreground() === call &&
             call.state in setOf(Call.STATE_ACTIVE, Call.STATE_HOLDING, Call.STATE_DIALING, Call.STATE_CONNECTING)
 
-    private fun showAudioRoutes(service: PhoneInCallService?, call: Call) {
-        if (service == null || !currentAudioCall(service, call)) {
-            showError("Audio controls are unavailable for this call.")
-            return
-        }
-        if (Build.VERSION.SDK_INT >= 34) {
-            showModernAudioRoutes(service, call)
-            return
-        }
-        val audio = service.callAudioState ?: run {
-            showError("Audio device information is unavailable.")
-            return
-        }
-        val routes = listOf(
-            CallAudioState.ROUTE_EARPIECE to "Earpiece",
-            CallAudioState.ROUTE_SPEAKER to "Speaker",
-            CallAudioState.ROUTE_WIRED_HEADSET to "Wired headset",
-            CallAudioState.ROUTE_BLUETOOTH to "Bluetooth"
-        ).filter { (route, _) -> (audio.supportedRouteMask and route) != 0 }
-        if (routes.isEmpty()) {
-            showError("No selectable audio outputs are available.")
-            return
-        }
-        val choices = routes.map { (route, name) ->
-            if (audio.route == route) "$name (current)" else name
-        }.toTypedArray()
-        AlertDialog.Builder(this)
-            .setTitle("Call audio output")
-            .setItems(choices) { _, position ->
-                val route = routes[position].first
-                if (!currentAudioCall(service, call)) {
-                    showError("The call changed. Reopen its audio controls.")
-                } else {
-                    try {
-                        val mask = service.callAudioState?.supportedRouteMask ?: 0
-                        if ((mask and route) == 0) showError("This audio output is no longer available.")
-                        else { service.setAudioRoute(route); CallSession.changed() }
-                    } catch (_: RuntimeException) { showError("Android could not switch audio output.") }
-                }
-            }.setNegativeButton("Cancel", null)
-            .show()
+    private fun soundChoices(service: PhoneInCallService): List<SoundChoice> {
+        if (Build.VERSION.SDK_INT >= 34) return modernSoundChoices(service)
+        val audio = service.callAudioState ?: return emptyList()
+        return listOf(
+            Triple(CallAudioState.ROUTE_EARPIECE, SoundKind.Phone, "Phone" to "Held to your ear"),
+            Triple(CallAudioState.ROUTE_SPEAKER, SoundKind.Speaker, "Speaker" to ""),
+            Triple(CallAudioState.ROUTE_WIRED_HEADSET, SoundKind.Wired, "Headphones" to "Wired"),
+            Triple(CallAudioState.ROUTE_BLUETOOTH, SoundKind.Bluetooth, "Bluetooth" to "")
+        ).filter { (route, _, _) -> (audio.supportedRouteMask and route) != 0 }
+            .map { (route, kind, words) -> SoundChoice(route.toString(), words.first, words.second, kind, audio.route == route) }
     }
 
     @android.annotation.TargetApi(34)
-    private fun showModernAudioRoutes(service: PhoneInCallService, call: Call) {
-        val endpoints = service.availableEndpoints
-        if (endpoints.isEmpty()) {
-            showError("Android has not provided selectable audio devices yet.")
-            return
-        }
-        val active = service.selectedEndpoint
-        val choices = endpoints.map { endpoint ->
-            val label = endpoint.endpointName.toString()
-            if (endpoint.identifier == active?.identifier) "$label (current)" else label
-        }.toTypedArray()
-        AlertDialog.Builder(this)
-            .setTitle("Call audio output")
-            .setItems(choices) { _, index ->
-                if (!currentAudioCall(service, call)) {
-                    showError("The call changed. Reopen its audio controls.")
-                } else {
-                    try {
-                        service.selectEndpoint(endpoints[index]) {
-                            if (!isFinishing && !isDestroyed && currentAudioCall(service, call)) showError("Android could not switch audio output.")
-                        }
-                    } catch (_: RuntimeException) { showError("Android could not switch audio output.") }
-                }
+    private fun modernSoundChoices(service: PhoneInCallService): List<SoundChoice> {
+        val active = service.selectedEndpoint?.identifier
+        return service.availableEndpoints.map { endpoint ->
+            val given = endpoint.endpointName.toString().ifBlank { "Other device" }
+            val (kind, title, detail) = when (endpoint.endpointType) {
+                android.telecom.CallEndpoint.TYPE_EARPIECE -> Triple(SoundKind.Phone, "Phone", "Held to your ear")
+                android.telecom.CallEndpoint.TYPE_SPEAKER -> Triple(SoundKind.Speaker, "Speaker", "")
+                android.telecom.CallEndpoint.TYPE_WIRED_HEADSET -> Triple(SoundKind.Wired, "Headphones", "Wired")
+                android.telecom.CallEndpoint.TYPE_BLUETOOTH -> Triple(SoundKind.Bluetooth, given, "Bluetooth")
+                else -> Triple(SoundKind.Other, given, "")
             }
-            .setNegativeButton("Cancel", null).show()
+            SoundChoice(endpoint.identifier.toString(), title, detail, kind, endpoint.identifier == active)
+        }
     }
 
-    private fun showDtmf(call: Call, body: LinearLayout) {
-        val token = CallSession.token(call)
-        fun valid() = currentCallControl(call, token) && CallControlPolicy.dtmf(call.state)
-        if (!body.isAttachedToWindow || !valid()) {
-            showError("In-call keypad is available only for the current active call.")
+    private fun chooseSound(id: String) {
+        val service = CallSession.service
+        val call = CallSession.callForToken(callUiToken)
+        if (service == null || call == null || !currentAudioCall(service, call)) { showError("The call changed. Try again."); return }
+        try {
+            if (Build.VERSION.SDK_INT >= 34) {
+                val endpoint = service.availableEndpoints.firstOrNull { it.identifier.toString() == id }
+                if (endpoint == null) { showError("That device is no longer available."); return }
+                service.selectEndpoint(endpoint) {
+                    if (!isFinishing && !isDestroyed && currentAudioCall(service, call)) showError("Android could not switch the sound.")
+                }
+            } else {
+                val route = id.toIntOrNull() ?: return
+                if (((service.callAudioState?.supportedRouteMask ?: 0) and route) == 0) { showError("That device is no longer available."); return }
+                service.setAudioRoute(route)
+                CallSession.changed()
+            }
+        } catch (_: RuntimeException) { showError("Android could not switch the sound.") }
+    }
+
+    private fun stopTone() {
+        val pending = pendingToneStop ?: return
+        toneHandler.removeCallbacks(pending)
+        pendingToneStop = null
+        CallSession.callForToken(callUiToken)?.let { call -> runCatching { call.stopDtmfTone() } }
+    }
+
+    private fun sendTone(digit: Char) {
+        val call = CallSession.callForToken(callUiToken)
+        if (call == null || digit !in "0123456789*#" || !currentCallControl(call, callUiToken) || !CallControlPolicy.dtmf(call.state)) {
+            callUi.keypad = false
+            callUi.typed = ""
             return
         }
-        dtmfDialog?.dismiss()
-        val handler = android.os.Handler(mainLooper)
-        var pendingStop: Runnable? = null
-        fun stopTone() {
-            pendingStop?.let(handler::removeCallbacks)
-            pendingStop = null
-            if (CallSession.callForToken(token) === call) runCatching { call.stopDtmfTone() }
+        stopTone()
+        try {
+            call.playDtmfTone(digit)
+            val stop = Runnable { stopTone() }
+            pendingToneStop = stop
+            toneHandler.postDelayed(stop, 180L)
+        } catch (_: RuntimeException) {
+            runCatching { call.stopDtmfTone() }
+            showError("Android could not send the keypad tone.")
         }
-        val pad = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(10), dp(12), dp(10), dp(10))
-        }
-        listOf("123", "456", "789", "*0#").forEach { line ->
-            val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-            line.forEach { digit ->
-                val key = action(digit.toString(), R.color.surface_tonal, R.color.text_main) {
-                    if (!valid()) {
-                        dtmfDialog?.dismiss()
-                    } else {
-                        stopTone()
-                        try {
-                            call.playDtmfTone(digit)
-                            val stop = Runnable { stopTone() }
-                            pendingStop = stop
-                            handler.postDelayed(stop, 180L)
-                        } catch (_: RuntimeException) {
-                            stopTone()
-                            showError("Android could not send the keypad tone.")
-                        }
-                    }
-                }
-                key.contentDescription = "Send DTMF " + digit
-                row.addView(key, LinearLayout.LayoutParams(0, dp(58), 1f).apply {
-                    setMargins(dp(3), dp(3), dp(3), dp(3))
-                })
-            }
-            pad.addView(row)
-        }
-        val dialog = AlertDialog.Builder(this)
-            .setTitle("In-call keypad")
-            .setView(pad)
-            .setNegativeButton("Close", null)
-            .create()
-        dtmfDialog = dialog
-        dtmfValid = ::valid
-        dialog.setOnDismissListener {
-            stopTone()
-            if (dtmfDialog === dialog) {
-                dtmfDialog = null
-                dtmfValid = null
-            }
-        }
-        dialog.show()
     }
 
     private fun renderRecents(body: LinearLayout) {
@@ -1196,6 +1187,8 @@ class DialerActivity : ComponentActivity() {
                 settingsSection = "radicale"; render()
             })
             categories.addView(separator())
+            categories.addView(settingsRow("When someone calls", if (callLook.fullPhoto) "Full-screen photo on" else "Full-screen photo off") { settingsSection = "calls"; render() })
+            categories.addView(separator())
             categories.addView(settingsRow("Calling", "Speed dial, SIM and voicemail") { settingsSection = "phone"; render() })
             categories.addView(separator())
             categories.addView(settingsRow("Caller ID & screening", if (screening.enabled()) "Local screening enabled" else "Local screening disabled") { settingsSection = "screening"; render() })
@@ -1213,6 +1206,7 @@ class DialerActivity : ComponentActivity() {
         }
         body.addView(back, LinearLayout.LayoutParams(-2, -2).apply { gravity = Gravity.START })
         when (settingsSection) {
+            "calls" -> { renderCallLook(body); return }
             "screening" -> { renderScreeningSettings(body); return }
             "permissions" -> { renderPermissionSettings(body); return }
             "privacy" -> { renderPrivacySettings(body); return }
@@ -1252,6 +1246,16 @@ class DialerActivity : ComponentActivity() {
         if (SimSelectionPolicy.requiresPhoneNumbersPermission(Build.VERSION.SDK_INT)) {
             permissionCard(body, "Phone numbers • Android requires this for SIM account details; Dialer does not read your own number", Manifest.permission.READ_PHONE_NUMBERS, 206)
         }
+    }
+
+    private fun renderCallLook(body: LinearLayout) {
+        body.addView(ComposeView(this).apply {
+            setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnDetachedFromWindow)
+            setContent {
+                GoreeCloudExpressiveTheme(accent = GoreeAccent.Lagoon, dynamicWallpaperColors = false,
+                    reduceMotion = !ValueAnimator.areAnimatorsEnabled()) { CallLookPage(callLook) { if (CallSession.foreground() != null) CallSession.changed() } }
+            }
+        }, LinearLayout.LayoutParams(-1, -2))
     }
 
     private fun renderPermissionSettings(body: LinearLayout) {
@@ -1297,6 +1301,7 @@ class DialerActivity : ComponentActivity() {
                     favorites.clear()
                     screening.clear()
                     speedDial.clear()
+                    callLook.clear()
                     disconnectRadicale()
                     enteredNumber = ""
                     contactFilter = ""
@@ -1327,11 +1332,13 @@ class DialerActivity : ComponentActivity() {
         body.addView(privacyPanel.apply { topMargin(14) })
     }
 
+    private fun callerKey(number: String): String? = CallerNumber.key(number, country)
+
     private fun localCallerName(number: String): String? =
-        SpeedDialPolicy.number(number)?.let { combinedNameIndex[it] }
+        callerKey(number)?.let { combinedNameIndex[it] }
 
     private fun callerPhoto(number: String): android.graphics.Bitmap? =
-        SpeedDialPolicy.number(number)?.let { combinedPhotoIndex[it] }
+        callerKey(number)?.let { combinedPhotoIndex[it] }
 
     private fun availableContacts(): List<Contact> {
         val local = if (allowed(Manifest.permission.READ_CONTACTS)) queryContacts() else emptyList()
@@ -1341,14 +1348,14 @@ class DialerActivity : ComponentActivity() {
     private fun rebuildContactIndex() {
         val local = if (allowed(Manifest.permission.READ_CONTACTS)) contacts.orEmpty() else emptyList()
         val all = local + remoteContacts
-        combinedNameIndex = CallerIdentity.index(all.map { it.name to it.number })
-        combinedPhotoIndex = all.mapNotNull { contact ->
-            val number = SpeedDialPolicy.number(contact.number)
-            if (number != null && combinedNameIndex[number] == contact.name && contact.photo != null) number to contact.photo
-            else null
-        }.groupBy({ it.first }, { it.second }).mapNotNull { (number, photos) ->
-            photos.distinct().singleOrNull()?.let { number to it }
-        }.toMap()
+        val keyed = all.map { it to callerKey(it.number) }
+        combinedNameIndex = CallerIdentity.index(keyed.map { (contact, key) -> contact.name to key.orEmpty() })
+        fun <T : Any> photos(pick: (Contact) -> T?): Map<String, T> = keyed.mapNotNull { (contact, key) ->
+            val photo = pick(contact)
+            if (key != null && photo != null && combinedNameIndex[key] == contact.name) key to photo else null
+        }.groupBy({ it.first }, { it.second }).mapNotNull { (key, found) -> found.distinct().singleOrNull()?.let { key to it } }.toMap()
+        combinedPhotoIndex = photos { it.photo }
+        sharpPhotoIndex = photos { it.source }
     }
 
     private fun disconnectRadicale() {
@@ -1622,6 +1629,7 @@ class DialerActivity : ComponentActivity() {
 
     private fun projectRadicale(cards: List<RadicaleCard>): List<Contact> {
         var photoBudget = 8L * 1024 * 1024
+        var sourceBudget = 16L * 1024 * 1024
         val rows = mutableListOf<Contact>()
         for (card in RadicaleBrowser.unique(cards)) {
             val bitmap = if (photoBudget > 0) RadicalePhoto.decode(card.photo) else null
@@ -1631,7 +1639,9 @@ class DialerActivity : ComponentActivity() {
             val profile = card.copy(photo = null)
             val numbers = card.phones.ifEmpty { listOf("") }
             require(rows.size + numbers.size <= 3000)
-            numbers.forEach { number -> rows.add(Contact(profile.name, number, -1, profile, photo)) }
+            val source = card.photo?.takeIf { it.bytes.size <= sourceBudget }
+            if (source != null) sourceBudget -= source.bytes.size
+            numbers.forEach { number -> rows.add(Contact(profile.name, number, -1, profile, photo, source)) }
         }
         return rows
     }
@@ -2321,6 +2331,7 @@ class DialerActivity : ComponentActivity() {
                 extras.putParcelable(TelecomManager.EXTRA_PHONE_ACCOUNT_HANDLE, account)
             }
             telecom.placeCall(uri, extras)
+            dialedAt = android.os.SystemClock.elapsedRealtime()
             enteredNumber = "" // Avoid accidental re-dial after returning to keypad.
             screen = "call"
             render()
@@ -2523,13 +2534,6 @@ class DialerActivity : ComponentActivity() {
             minimumHeight = dp(48)
             setPadding(dp(10), dp(6), dp(10), dp(6))
             setOnClickListener { onClick() }
-        }
-
-    private fun callAction(title: String, backgroundColor: Int, foregroundColor: Int, onClick: () -> Unit) =
-        action(title, backgroundColor, foregroundColor, onClick).apply {
-            minimumHeight = dp(60)
-            textSize = 16f
-            background = RippleDrawable(ColorStateList.valueOf(0x33FFFFFF), rounded(backgroundColor, 28), null)
         }
 
     private fun compactAction(title: String, primary: Boolean, onClick: () -> Unit) =

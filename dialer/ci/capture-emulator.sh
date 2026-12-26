@@ -107,4 +107,19 @@ if (( api >= 29 )); then
   adb_target exec-out screencap -p > "$screens/keypad-dark-android-$api.png"
 fi
 
+# The call screen in every state, with invented people. Gradle removes the test app and its
+# pictures after its own run, so this repeats that one test class and keeps the pictures.
+if (( api >= 29 )); then adb_target shell cmd uimode night no >/dev/null; fi
+adb_target install -r "$repo_root/dialer/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk"
+states="$(adb_target shell am instrument -w -e class com.goreecloud.dialer.CallScreenTest \
+  com.goreecloud.dialer.test/androidx.test.runner.AndroidJUnitRunner)"
+printf '%s\n' "$states"
+grep -q '^OK (' <<< "$states"
+adb_target pull /sdcard/Android/data/com.goreecloud.dialer/files/screenshots "$screens/call-states-android-$api" || true
+
+# A simulated call from the emulator's own modem, from an invented contact with a drawn face.
+if (( api >= 29 )); then
+  bash "$repo_root/dialer/ci/emulator-call.sh" "$serial" "$api" "$screens"
+fi
+
 printf 'Captured offline Dialer keypad evidence for Android API %s\n' "$api"
