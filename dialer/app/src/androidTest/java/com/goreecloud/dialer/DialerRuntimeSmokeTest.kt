@@ -75,7 +75,7 @@ class DialerRuntimeSmokeTest {
                 composeRule.onNodeWithText(inside).performScrollTo().assertIsDisplayed()
                 press("Back")
                 composeRule.waitForIdle()
-                composeRule.onNodeWithText("Settings", useUnmergedTree = false).assertExists()
+                composeRule.onNodeWithTag("tab-settings").assertIsDisplayed()
             }
             composeRule.onNodeWithText("Quiet callers").performScrollTo().performClick()
             composeRule.waitForIdle()

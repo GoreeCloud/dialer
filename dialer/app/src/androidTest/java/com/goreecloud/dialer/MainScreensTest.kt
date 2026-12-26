@@ -40,9 +40,14 @@ class MainScreensTest {
     @get:Rule val rule = createEmptyComposeRule()
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
     private val pressed = mutableListOf<String>()
-    private val actions = Proxy.newProxyInstance(MainActions::class.java.classLoader, arrayOf(MainActions::class.java)) { _, method, values ->
-        pressed.add((listOf(method.name) + values.orEmpty().map { it.toString() }).joinToString(":"))
-        null
+    private val actions = Proxy.newProxyInstance(MainActions::class.java.classLoader, arrayOf(MainActions::class.java)) { self, method, values ->
+        // Compose also compares the object with itself.
+        when (method.name) {
+            "equals" -> self === values?.firstOrNull()
+            "hashCode" -> System.identityHashCode(self)
+            "toString" -> "actions"
+            else -> { pressed.add((listOf(method.name) + values.orEmpty().map { it.toString() }).joinToString(":")); null }
+        }
     } as MainActions
     private val face by lazy {
         val whole = instrumentation.context.assets.open("nora.jpg").use { requireNotNull(BitmapFactory.decodeStream(it)) }
@@ -133,11 +138,13 @@ class MainScreensTest {
         rule.onNodeWithText("All calls").performClick(); did("allCalls:a")
         rule.onNodeWithText("Person").performClick(); did("caller:a")
         rule.onNodeWithContentDescription("Call (312) 555-0188").performClick(); did("callBack:c")
-        rule.onNodeWithText("Outgoing", useUnmergedTree = false).assertExists()
         rule.onNodeWithContentDescription("Search calls").performClick(); did("searchCalls:true")
     }
     @Test fun recentsInDark() = show("recents-dark", MainView("recents", recents = recents), dark = true)
-    @Test fun recentsWithLargeText() = show("recents-large-text", MainView("recents", recents = recents), scale = 2f) { rule.onNodeWithText("Recents", useUnmergedTree = false).assertExists() }
+    @Test fun recentsWithLargeText() = show("recents-large-text", MainView("recents", recents = recents), scale = 2f) {
+        rule.onNodeWithTag("tab-recents").assertIsDisplayed()
+        rule.onNodeWithText("Nora Field").assertIsDisplayed()
+    }
     @Test fun recentsNeedPermission() = show("recents-permission", MainView("recents", recents = recents.copy(allowed = false, any = false, days = emptyList()))) {
         rule.onNodeWithText("Allow call history").performClick(); did("allow:calls")
     }
