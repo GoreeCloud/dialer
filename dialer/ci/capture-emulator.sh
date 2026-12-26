@@ -116,6 +116,9 @@ states="$(adb_target shell am instrument -w -e class com.goreecloud.dialer.CallS
 printf '%s\n' "$states"
 grep -q '^OK (' <<< "$states"
 adb_target pull /sdcard/Android/data/com.goreecloud.dialer/files/screenshots "$screens/call-states-android-$api" || true
+while IFS= read -r picture; do
+  python3 "$repo_root/dialer/ci/picture-colors.py" "$picture"
+done < <(find "$screens/call-states-android-$api" -name 'call-*.png' | sort)
 
 # A simulated call from the emulator's own modem, from an invented contact with a drawn face.
 if (( api >= 29 )); then

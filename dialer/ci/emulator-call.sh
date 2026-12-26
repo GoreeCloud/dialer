@@ -47,7 +47,8 @@ for node in re.findall(r"<node [^>]*>", sys.stdin.read()):
   adb_target shell input tap $bounds
 }
 hang_up() { adb_target emu gsm cancel "$number" >/dev/null 2>&1 || true; }
-trap hang_up EXIT
+unlock() { adb_target shell locksettings clear --old 2580 >/dev/null 2>&1 || true; }
+trap 'hang_up; unlock' EXIT
 
 for permission in READ_CONTACTS READ_CALL_LOG CALL_PHONE READ_PHONE_STATE; do
   adb_target shell pm grant "$package" "android.permission.$permission"
@@ -56,43 +57,45 @@ if (( api >= 33 )); then adb_target shell pm grant "$package" android.permission
 adb_target shell cmd role add-role-holder android.app.role.DIALER "$package"
 adb_target shell cmd role get-role-holders android.app.role.DIALER | grep -q "$package"
 
-adb_target shell content insert --uri content://com.android.contacts/raw_contacts --bind account_type:n: --bind account_name:n:
-raw="$(adb_target shell content query --uri content://com.android.contacts/raw_contacts --projection _id |
-  tr -d '\r' | sed -n 's/^Row: [0-9]* _id=\([0-9]*\).*/\1/p' | sort -n | tail -1)"
-[[ "$raw" =~ ^[0-9]+$ ]] || { printf 'The invented contact was not created.\n' >&2; exit 1; }
-adb_target shell "content insert --uri content://com.android.contacts/data --bind raw_contact_id:i:$raw --bind mimetype:s:vnd.android.cursor.item/name --bind data1:s:'Nora Field'"
-adb_target shell "content insert --uri content://com.android.contacts/data --bind raw_contact_id:i:$raw --bind mimetype:s:vnd.android.cursor.item/phone_v2 --bind data1:s:'(312) 555-0142' --bind data2:i:2"
-adb_target push "$root/dialer/app/src/androidTest/assets/nora.jpg" /data/local/tmp/nora.jpg >/dev/null
-adb_target shell "content write --uri content://com.android.contacts/raw_contacts/$raw/display_photo < /data/local/tmp/nora.jpg"
-sleep 3
+# Saves the invented contact, and checks that a lookup finds the large photo.
+adb_target logcat -c
+made="$(adb_target shell am instrument -w -e people invented -e class com.goreecloud.dialer.InventedContactTest \
+  com.goreecloud.dialer.test/androidx.test.runner.AndroidJUnitRunner)"
+printf '%s\n' "$made"
+grep -q '^OK (1 test)' <<< "$made"
+adb_target logcat -d -s DialerTest:I | grep 'Photo from Android' || true
+colors() { python3 "$root/dialer/ci/picture-colors.py" "$screens/real-$1-android-$api.png" "${@:2}"; }
 
 # 1. Locked phone.
 adb_target shell am force-stop "$package"
+adb_target shell locksettings set-pin 2580 >/dev/null
 adb_target shell input keyevent KEYCODE_SLEEP
 sleep 2
 adb_target emu gsm call "$number" >/dev/null
 expect locked "Nora Field" "Incoming call, phone locked" "Decline" "Answer"
-sleep 2; shot locked
+sleep 2; shot locked; colors locked --photo
 hang_up; sleep 3
 
 # 2. Phone in use on the home screen: Android shows its own banner.
+adb_target shell locksettings clear --old 2580 >/dev/null
 adb_target shell input keyevent KEYCODE_WAKEUP
 adb_target shell wm dismiss-keyguard
 adb_target shell input keyevent KEYCODE_HOME
 sleep 2
 adb_target emu gsm call "$number" >/dev/null
-sleep 5; shot banner
+expect banner "Nora Field"
+shot banner; colors banner
 
 # 3. The same call in full screen, answered, used and ended with our own buttons.
 adb_target shell am start -n "$package/.DialerActivity" --ez com.goreecloud.dialer.extra.CALL_SCREEN true >/dev/null
 expect ringing "Nora Field" "Incoming call" "Answer"
-sleep 1; shot ringing
+sleep 1; shot ringing; colors ringing --photo
 tap Answer
 expect active "Nora Field" "Mute" "End call"
-sleep 2; shot active
+sleep 2; shot active; colors active --photo
 tap "Keypad"
 expect keypad "Hide keypad"
-sleep 1; shot keypad
+sleep 1; shot keypad; colors keypad
 tap "Hide keypad"
 expect back "End call"
 tap "End call"
