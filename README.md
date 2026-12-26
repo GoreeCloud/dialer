@@ -18,7 +18,7 @@ Standalone source snapshot of the existing MIT-licensed GoreeCloud Android Defau
 
 ## Roadmap
 
-- Full canonical Compose migration and accessibility acceptance; official centrally approved launcher artwork (current adaptive icon is provisional).
+- Full canonical Compose migration and accessibility acceptance.
 - Qualify opt-in local screening on physical devices before considering hard blocking or additional caller-intelligence policies.
 - SIM choice, voicemail access, richer contacts and call history.
 - Optional on-device caller intelligence, subject to device capability, privacy and consent.
@@ -86,4 +86,4 @@ Incoming calls presented above the lock screen display a generic caller label, n
 
 ### Approved launcher provenance
 
-The founder-approved launcher is unchanged, with byte-identical central assets pinned at [brand-assets revision 8c99796](https://github.com/GoreeCloud/brand-assets/tree/8c9979683ec0a36766ca9784850730b70b49a266/products/dialer). `dialer/brand-pin.json` (or `brand-pin.json` in the Android project) records source checksums, and offline CI verifies the resources and upstream Material Icons license. The APK carries the Apache-2.0 license and adaptation notice in assets/licenses. No new graphic license or trademark permission is inferred.
+The app icon is the Rotary dial, which the founder approved on December 25, 2026. It replaces the white handset. The files are byte-identical to [brand-assets](https://github.com/GoreeCloud/brand-assets/tree/c8abbbf5974ee40a8816eb54b56fc8847cba1ff0/products/dialer), pinned in `dialer/brand-pin.json` (or `brand-pin.json` in the Android project), and offline CI checks them. There is no layer for Android's themed icons until a one-color version is approved. The small handset glyph on call buttons and notifications still comes from Google Material Icons, so the APK carries its Apache-2.0 license and notice in assets/licenses. No graphic license or trademark permission is given.
