@@ -1,11 +1,12 @@
 {
   "repository": "GoreeCloud/brand-assets",
-  "revision": "c8abbbf5974ee40a8816eb54b56fc8847cba1ff0",
+  "revision": "b7ed193f1d364786d63e4f8232bced7aa109b67b",
   "product": "products/dialer",
   "approved": "2026-12-25",
   "sha256": {
     "app/src/main/res/drawable/dialer_launcher_foreground.xml": "a0944aa7abceb684742f120678f8ecdcda282e3f4b529c75d889b2942c20b2f6",
-    "app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml": "3b6760a3b8eaf110ceb7aaf47c76e5f1b988432db07d28c2a73cbce815a5c457",
+    "app/src/main/res/drawable/dialer_launcher_monochrome.xml": "9775defaa38f96ca4152eb44db3e76075796ac716ea03ff66d20dda356dcf887",
+    "app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml": "a175d6594d86ac34219b9c38246bb7fc429b9bb60f7801c1ca370b7fa603267f",
     "app/src/main/res/values/launcher_colors.xml": "113f78391f3744074d486ec4db92dcde1199d5a1de6c114c5107d042d09ac277",
     "app/src/main/assets/licenses/MATERIAL-ICONS-LICENSE.txt": "58d1e17ffe5109a7ae296caafcadfdbe6a7d176f0bc4ab01e12a689b0499d8bd"
   }

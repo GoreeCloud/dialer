@@ -291,7 +291,7 @@ With Show who it is when locked turned off, incoming calls above the lock screen
 
 ### Approved launcher provenance
 
-The app icon is the Rotary dial, which the founder approved on December 25, 2026. It replaces the white handset. The files are byte-identical to [brand-assets](https://github.com/GoreeCloud/brand-assets/tree/c8abbbf5974ee40a8816eb54b56fc8847cba1ff0/products/dialer), pinned in `dialer/brand-pin.json` (or `brand-pin.json` in the Android project), and offline CI checks them. There is no layer for Android's themed icons until a one-color version is approved. The small handset glyph on call buttons and notifications still comes from Google Material Icons, so the APK carries its Apache-2.0 license and notice in assets/licenses. No graphic license or trademark permission is given.
+The app icon is the Rotary dial, which the founder approved on December 25, 2026. It replaces the white handset. The files are byte-identical to [brand-assets](https://github.com/GoreeCloud/brand-assets/tree/b7ed193f1d364786d63e4f8232bced7aa109b67b/products/dialer), pinned in `dialer/brand-pin.json` (or `brand-pin.json` in the Android project), and offline CI checks them. Android's themed icons use the one-color version, approved the same day. The small handset glyph on call buttons and notifications still comes from Google Material Icons, so the APK carries its Apache-2.0 license and notice in assets/licenses. No graphic license or trademark permission is given.
 
 ### Interrupted offline directory recovery
 
