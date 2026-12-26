@@ -88,6 +88,8 @@ class CallScreenTest {
             }
             rule.waitForIdle()
             instrumentation.waitForIdleSync()
+            // The picture is taken from the screen, one or two frames after the tree is ready.
+            Thread.sleep(600)
             capture(name)
             check(ui)
         }

@@ -137,7 +137,7 @@ private fun ink(tint: PersonTint, dark: Boolean, photo: Boolean): CallInk = when
 }
 
 @Composable
-internal fun CallScreen(ui: CallUi, actions: CallActions) {
+internal fun CallScreen(ui: CallUi, actions: CallActions, darkIcons: (Boolean) -> Unit = {}) {
     val view = ui.view ?: return
     val system = LocalDensity.current
     // Very large text would push Answer and End off a small screen. Buttons here are already large.
@@ -145,6 +145,8 @@ internal fun CallScreen(ui: CallUi, actions: CallActions) {
         val dark = isSystemInDarkTheme()
         val photo = view.photo.takeIf { view.fullPhoto && !ui.keypad }
         val ink = ink(view.tint, dark, photo != null)
+        // The clock and battery stay readable: white over a photo, dark on a light color.
+        LaunchedEffect(photo != null, dark) { darkIcons(photo == null && !dark) }
         BoxWithConstraints(Modifier.fillMaxSize().background(ink.back).testTag("call-screen")) {
             val low = maxHeight < 700.dp
             val wide = maxWidth > maxHeight

@@ -576,7 +576,6 @@ class DialerActivity : ComponentActivity() {
             if (view.canType) callUi.keypad = true
         }
         callUi.view = view
-        systemBarIcons(dark = !(view.photo != null && view.fullPhoto) && !nightMode())
         if (callHost?.parent === root) return
         fullBleed = true
         root.removeAllViews()
@@ -585,7 +584,7 @@ class DialerActivity : ComponentActivity() {
             setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnDetachedFromWindow)
             setContent {
                 GoreeCloudExpressiveTheme(accent = GoreeAccent.Lagoon, dynamicWallpaperColors = false,
-                    reduceMotion = !ValueAnimator.areAnimatorsEnabled()) { CallScreen(callUi, callActions) }
+                    reduceMotion = !ValueAnimator.areAnimatorsEnabled()) { CallScreen(callUi, callActions, ::systemBarIcons) }
             }
         }
         callHost = host
