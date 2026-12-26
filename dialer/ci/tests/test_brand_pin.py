@@ -10,7 +10,7 @@ ROOT = Path(__file__).resolve().parents[2]
 class BrandPinTest(unittest.TestCase):
     def test_approved_resources_and_license_match_pins(self):
         pin = json.loads((ROOT / "brand-pin.json").read_text())
-        self.assertEqual(pin["revision"], "8c9979683ec0a36766ca9784850730b70b49a266")
+        self.assertEqual(pin["revision"], "c8abbbf5974ee40a8816eb54b56fc8847cba1ff0")
         expected = {
             "app/src/main/res/drawable/dialer_launcher_foreground.xml",
             "app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml",
