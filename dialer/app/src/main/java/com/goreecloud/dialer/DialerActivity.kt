@@ -1227,7 +1227,7 @@ class DialerActivity : ComponentActivity() {
             if (!available) "Android does not offer a default Phone app role here. " +
                 "Contacts and local UI remain usable, but cellular calling is unavailable."
             else if (active) "Android Telecom can connect incoming and ongoing calls to GoreeCloud Dialer."
-            else "Choose GoreeCloud Dialer as your default Phone app to enable call handling.",
+            else "Choose Dialer as your default Phone app to enable call handling.",
             14f, R.color.text_soft
         ))
         if (available) status.addView(action(

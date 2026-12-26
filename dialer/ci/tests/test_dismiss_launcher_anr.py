@@ -33,7 +33,7 @@ class PixelLauncherAnrTests(unittest.TestCase):
         self.assertEqual(run_parser("System UI isn't responding", button="Wait", package="com.goreecloud.dialer").stdout, "")
 
     def test_dialer_anr_is_never_dismissed(self):
-        self.assertEqual(run_parser("GoreeCloud Dialer isn't responding").stdout, "")
+        self.assertEqual(run_parser("Dialer isn't responding").stdout, "")
 
     def test_other_system_dialog_is_never_dismissed(self):
         self.assertEqual(run_parser("Pixel Launcher needs permissions").stdout, "")
