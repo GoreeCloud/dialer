@@ -65,10 +65,15 @@ class MainScreensTest {
         person("m2", "Harbor Clinic", "(667) 555-0175").copy(detailMark = 1..3)))
 
     private fun call(id: String, who: PersonLine?, kind: CallKind, time: String, length: String? = null, count: Int = 1) = CallLine(id, who?.name ?: "(312) 555-0188",
-        who != null, count, kind, length, time, true, who?.tint ?: PersonTint.Unknown, who?.initials, who?.photo)
+        who != null, count, kind, length, time, true, who?.tint ?: PersonTint.Unknown, who?.initials, who?.photo, length?.substringBefore(' ')?.toLongOrNull()?.times(60) ?: 0)
     private val recents = RecentsView(true, false, false, true, "All", false, "", listOf(
         CallDay("Today", listOf(call("a", nora, CallKind.Missed, "4:12 PM", count = 2), call("b", june, CallKind.Incoming, "1:30 PM", "18 min"), call("c", null, CallKind.Declined, "11:05 AM"))),
         CallDay("Yesterday", listOf(call("d", theo, CallKind.Outgoing, "8:47 PM", "4 min"), call("e", mateo, CallKind.Incoming, "6:20 PM", "52 min")))))
+    private val large by lazy { instrumentation.context.assets.open("nora.jpg").use { requireNotNull(BitmapFactory.decodeStream(it)) }.asImageBitmap() }
+    private val missed by lazy { MissedLine(call("m", nora, CallKind.Missed, "4:12 PM", count = 2), "Nora called twice", "Missed at 4:12 PM · Mobile", large, 0xFF4A211B) }
+    private val one by lazy { PersonView("Nora Field", nora.tint, "NF", large, true, true, listOf(NumberLine("0", "(312) 555-0142", "Mobile"), NumberLine("1", "(312) 555-0197", "Home")),
+        listOf(CallBrief(CallKind.Incoming, "Today, 1:30 PM", "18 min", 1080), CallBrief(CallKind.Outgoing, "Friday, 5:02 PM", "41 min", 2460), CallBrief(CallKind.Missed, "Wednesday, 9:15 AM", null, 0)),
+        listOf("Organization" to "Harbor Clinic"), true) }
     private val names = listOf("Amara Cole", "Ben Okafor", "Dana Whit", "Elise Hart", "Finn Archer", "Grandma June", "Hugo Bell", "Ines Park", "Leo Marsh", "Mateo Ruiz", "Nora Field", "Owen Lake", "Priya Shah", "Theo Brandt")
     private val people = PeopleView(true, true, false, false, "Everyone", "Updated 10:06 AM", "", listOf(june, nora, theo, mateo), names.mapIndexed { i, name -> person("p$i", name) })
     private val settings = SettingsView(true, true, false, true, "2 people", "4 numbers do not ring", "Family book and this phone", "0.0.0")
@@ -115,17 +120,25 @@ class MainScreensTest {
         rule.onNodeWithContentDescription("6, MNO").performClick(); did("typed")
         assertEquals("6", ui.draft.text)
         rule.onNodeWithContentDescription("Place phone call").assertIsDisplayed().performClick(); did("call")
-        rule.onNodeWithText("Voicemail").assertDoesNotExist()
+        rule.onNodeWithContentDescription("Voicemail").assertDoesNotExist()
         rule.onNodeWithTag("tab-recents").performClick(); did("tab:recents")
     }
-    @Test fun keypadInDark() = show("keypad-dark", MainView("keypad", keypad = keypad), dark = true) { rule.onNodeWithText("Speed dial").performClick(); did("page:speed") }
+    @Test fun keypadInDarkOpensVoicemailAndSettings() = show("keypad-dark", MainView("keypad", keypad = keypad), dark = true) {
+        rule.onNodeWithContentDescription("Voicemail").performClick(); did("voicemail")
+        rule.onNodeWithContentDescription("1. Hold for voicemail").performSemanticsAction(SemanticsActions.OnLongClick); did("voicemail")
+        rule.onNodeWithContentDescription("Settings").performClick(); did("page:")
+    }
+    @Test fun keypadWithoutFavoritesSaysHowToGetThem() = show("keypad-no-favorites", MainView("keypad", keypad = keypad.copy(favorites = emptyList(), speed = emptyMap()))) {
+        rule.onNodeWithText("People you mark as a favorite", substring = true).assertIsDisplayed()
+    }
     @Test fun findingSomeoneWhileTyping() = show("typing", MainView("keypad", keypad = typed), draft = "667") {
         rule.onNodeWithText("Moss Hardware").performClick(); did("useMatch:m1")
         rule.onNodeWithContentDescription("Call Harbor Clinic").performClick(); did("callPerson:m2")
         rule.onNodeWithContentDescription("Delete last digit").performClick(); did("typed")
+        rule.onNodeWithContentDescription("Save as a new contact").performClick(); did("saveTyped")
     }
     @Test fun keypadWithLargeTextKeepsEveryKey() = show("keypad-large-text", MainView("keypad", keypad = typed), scale = 2f, draft = "+13125550142") {
-        for (key in listOf("1", "5, JKL. Hold for Theo Brandt", "9, WXYZ", "Star", "Zero. Hold for plus", "Pound", "Place phone call", "Call using SIM", "Delete last digit"))
+        for (key in listOf("1. Hold for voicemail", "5, JKL. Hold for Theo Brandt", "9, WXYZ", "Star", "Zero. Hold for plus", "Pound", "Place phone call", "Call using SIM", "Delete last digit"))
             rule.onNodeWithContentDescription(key).assertIsDisplayed()
     }
     @Test fun returningToACall() = show("keypad-in-call", MainView("keypad", callGoingOn = true, keypad = keypad)) { rule.onNodeWithText("Return to call").performClick(); did("returnToCall") }
@@ -140,6 +153,40 @@ class MainScreensTest {
         rule.onNodeWithContentDescription("Call (312) 555-0188").performClick(); did("callBack:c")
         rule.onNodeWithContentDescription("Search calls").performClick(); did("searchCalls:true")
     }
+    @Test fun callsPutTheMissedCallerOnTop() = show("recents-missed", MainView("recents", recents = recents.copy(missed = missed))) {
+        rule.onNodeWithText("Nora called twice").assertIsDisplayed()
+        rule.onNodeWithContentDescription("Call Nora Field back").assertIsDisplayed().performClick(); did("callBack:m")
+        rule.onNodeWithText("Message").performClick(); did("message:m")
+        rule.onNodeWithContentDescription("Settings").performClick(); did("page:")
+    }
+    @Test fun aMissedCallerWithoutAPhotoGetsTheirColor() = show("recents-missed-color", MainView("recents", recents = recents.copy(
+        missed = missed.copy(call = call("m", theo, CallKind.Missed, "4:12 PM"), title = "Theo called", photo = null)))) { rule.onNodeWithText("Theo called").assertIsDisplayed() }
+    @Test fun aMissedNumberNobodyKnows() = show("recents-missed-unknown", MainView("recents", recents = recents.copy(
+        missed = missed.copy(call = call("m", null, CallKind.Missed, "4:12 PM"), title = "(312) 555-0188 called", photo = null))), dark = true) { rule.onNodeWithText("(312) 555-0188 called").assertIsDisplayed() }
+    @Test fun theMissedCallerWithLargeText() = show("recents-missed-large-text", MainView("recents", recents = recents.copy(missed = missed)), scale = 2f) {
+        rule.onNodeWithText("Nora called twice").assertIsDisplayed()
+        rule.onNodeWithContentDescription("Call Nora Field back").assertIsDisplayed()
+    }
+    @Test fun howManyCalls() = show("recents-counts", MainView("recents", recents = recents.copy(days = recents.days.take(1)))) { rule.onNodeWithText("How many calls").performClick(); did("callCounts") }
+
+    @Test fun aPersonCanBeCalledWrittenToAndStarred() = show("person", MainView("person", person = one)) {
+        rule.onNodeWithText("Call mobile").assertIsDisplayed()
+        rule.onNodeWithContentDescription("Call Nora Field").performClick(); did("callNumber:0")
+        rule.onNodeWithContentDescription("Remove from favorites").performClick(); did("star")
+        rule.onNodeWithContentDescription("More").performClick(); did("personMenu")
+        rule.onNodeWithContentDescription("Message (312) 555-0197").performScrollTo().performClick(); did("messageNumber:1")
+        rule.onNodeWithText("Harbor Clinic").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithContentDescription("Back").performScrollTo().performClick(); did("back")
+        rule.onNodeWithTag("tab-keypad").assertDoesNotExist()
+    }
+    @Test fun aPersonWithoutAPhotoOrAnyCalls() = show("person-color", MainView("person", person = one.copy(name = "Theo Brandt", tint = theo.tint, initials = "TB", photo = null, favorite = false,
+        numbers = listOf(NumberLine("0", "(312) 555-0127", ""), NumberLine("1", "(312) 555-0128", "")), calls = null, facts = emptyList())), dark = true) {
+        // Two numbers without a label: ask which one.
+        rule.onNodeWithContentDescription("Call Theo Brandt").performClick(); did("callNumber:")
+        rule.onNodeWithContentDescription("Add to favorites").performClick(); did("star")
+    }
+    @Test fun aPersonWithLargeText() = show("person-large-text", MainView("person", person = one), scale = 2f) { rule.onNodeWithContentDescription("Call Nora Field").performScrollTo().assertIsDisplayed() }
+
     @Test fun recentsInDark() = show("recents-dark", MainView("recents", recents = recents), dark = true)
     @Test fun recentsWithLargeText() = show("recents-large-text", MainView("recents", recents = recents), scale = 2f) {
         rule.onNodeWithTag("tab-recents").assertIsDisplayed()
@@ -184,6 +231,8 @@ class MainScreensTest {
     @Test fun settingsList() = show("settings", MainView("settings", settings = settings)) {
         rule.onNodeWithText("Change").performClick(); did("phoneApp")
         rule.onNodeWithText("Quiet callers").performScrollTo().performClick(); did("page:screening")
+        rule.onNodeWithText("Full-screen photos").performScrollTo().performClick(); did("fullPhoto:false")
+        rule.onNodeWithTag("tab-keypad").assertDoesNotExist()
     }
     @Test fun settingsInDarkBeforeTheFirstSetup() = show("settings-dark", MainView("settings", settings = settings.copy(phoneApp = false, declined = true)), dark = true) {
         rule.onNodeWithText("Set up").performClick(); did("phoneApp")
