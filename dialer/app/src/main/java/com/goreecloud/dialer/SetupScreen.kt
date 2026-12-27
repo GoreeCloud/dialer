@@ -9,7 +9,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -70,7 +69,7 @@ internal fun SetupScreen(view: SetupView, actions: MainActions, darkIcons: (Bool
     val above = LocalAbove.current
     val below = LocalBelow.current
     CompositionLocalProvider(LocalDensity provides Density(system.density, system.fontScale.coerceAtMost(1.7f))) {
-        BoxWithConstraints(Modifier.fillMaxSize().background(Phones.Teal).testTag("setup")) {
+        Box(Modifier.fillMaxSize().background(Phones.Teal).testTag("setup")) {
             Scene(view.step)
             Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().verticalScroll(rememberScrollState())) {
                 Column(Modifier.fillMaxWidth().background(Brush.verticalGradient(0f to Phones.Teal.copy(alpha = 0f), 1f to Phones.Teal, endY = with(system) { 80.dp.toPx() }))
