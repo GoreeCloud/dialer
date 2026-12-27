@@ -22,6 +22,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.goreecloud.ui.material3.GoreeAccent
 import com.goreecloud.ui.material3.GoreeCloudExpressiveTheme
 import org.junit.Assert.*
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -34,6 +35,8 @@ class CallScreenTest {
     @get:Rule val rule = createEmptyComposeRule()
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
     private val pressed = mutableListOf<String>()
+    /** Somebody who has used Dialer before: no guide and no tips in the way. */
+    @Before fun notTheFirstTime() { FirstUse(InstrumentationRegistry.getInstrumentation().targetContext).apply { setupDone = true; tipsDone = true } }
     private val actions = object : CallActions {
         override fun answer() { pressed.add("answer") }
         override fun decline() { pressed.add("decline") }
@@ -54,7 +57,7 @@ class CallScreenTest {
         Bitmap.createBitmap(whole, 0, 180, 1080, 1080).asImageBitmap()
     }
     private val june: ImageBitmap by lazy {
-        BitmapFactory.decodeResource(instrumentation.targetContext.resources, R.drawable.call_preview).asImageBitmap()
+        instrumentation.context.assets.open("june.webp").use { requireNotNull(BitmapFactory.decodeStream(it)).asImageBitmap() }
     }
     private val twoSounds = listOf(SoundChoice("e", "Phone", "Held to your ear", SoundKind.Phone, true),
         SoundChoice("s", "Speaker", "", SoundKind.Speaker, false))
@@ -166,6 +169,13 @@ class CallScreenTest {
         for (label in listOf("Hold", "Add call", "Keypad")) rule.onNodeWithText(label).assertIsNotEnabled()
         press("End call", "end")
     }
+    @Test fun twoCallsWithoutPhotosInDark() = show("two-calls-color-dark", talking().copy(held = HeldRow("Theo Brandt", PersonTint.Leaf, "TB", false, true)), dark = true) {
+        press("Swap", "swap")
+        rule.onNodeWithText("Merge").assertDoesNotExist()
+    }
+    @Test fun twoCallsWithLargeText() = show("two-calls-large-text", talking(nora).copy(held = HeldRow("Theo Brandt", PersonTint.Leaf, "TB", true, true)), scale = 2f) { press("Swap", "swap"); press("End call", "end") }
+    @Test fun aLongRowOfTonesStaysInSight() = show("keypad-long", talking().copy(tint = PersonTint.Plum), setup = { it.keypad = true; it.typed = "4015550142#77" }) { rule.onNodeWithText("4015550142#77").assertIsDisplayed() }
+    @Test fun whereToHearInDark() = show("sound-dark", talking(nora).copy(sound = threeSounds), dark = true, setup = { it.soundOpen = true })
     @Test fun keypadSendsTonesAndShowsThem() = show("keypad", talking(nora), setup = { it.keypad = true }) { ui ->
         rule.onNodeWithContentDescription("Tone 2").performClick()
         rule.onNodeWithContentDescription("Tone #").performClick()
@@ -178,7 +188,7 @@ class CallScreenTest {
         assertEquals("", ui.typed)
     }
     @Test fun moreThanTwoSoundsOpenTheList() = show("sound", talking(nora).copy(sound = threeSounds), setup = { it.soundOpen = true }) { ui ->
-        rule.onNodeWithText("Where to hear the call").assertIsDisplayed()
+        rule.onNodeWithText("Where to hear\nthe call").assertIsDisplayed()
         rule.onNodeWithText("Your earbuds").performClick()
         assertEquals(listOf("sound:b"), pressed.toList())
         assertFalse(ui.soundOpen)

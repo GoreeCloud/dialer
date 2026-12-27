@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The widgets, from the drawings approved on December 27, 2026. They follow the phone, not the choice in Dialer. -->
+    <color name="widget_back">#14262A</color>
+    <color name="widget_field">#13262A</color>
+    <color name="widget_text">#E9F5F6</color>
+    <color name="widget_soft">#9BB2B6</color>
+    <color name="widget_brand">#8BE7F1</color>
+</resources>

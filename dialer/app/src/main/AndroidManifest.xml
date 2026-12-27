@@ -10,6 +10,7 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
     <application
+        android:name=".DialerApp"
         android:label="@string/app_name"
         android:icon="@mipmap/ic_launcher"
         android:theme="@style/Theme.GoreeCloudDialer"
@@ -55,5 +56,30 @@
         <receiver
             android:name=".CallActionReceiver"
             android:exported="false" />
+        <!-- Only a widget of Dialer itself can start this. Other apps cannot make Dialer call anyone. -->
+        <activity
+            android:name=".WidgetCallActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+        <receiver
+            android:name=".PeopleWidget"
+            android:exported="false"
+            android:label="@string/widget_people_name">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_people" />
+        </receiver>
+        <receiver
+            android:name=".MissedWidget"
+            android:exported="false"
+            android:label="@string/widget_missed_name">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_missed" />
+        </receiver>
     </application>
 </manifest>
