@@ -301,9 +301,9 @@ private fun EmptyPage(title: String, text: String, art: @Composable () -> Unit, 
 }
 
 @Composable
-private fun DialArt() {
+private fun AppIconArt() {
     Box(Modifier.size(168.dp).clip(CircleShape).background(Color(0xFF00697A)), contentAlignment = Alignment.Center) {
-        Image(painterResource(R.drawable.dialer_launcher_foreground), null, Modifier.requiredSize(276.dp), contentScale = ContentScale.FillBounds)
+        Image(painterResource(R.drawable.dialer_launcher_foreground), null, Modifier.requiredSize(252.dp), contentScale = ContentScale.FillBounds)
     }
 }
 
@@ -499,7 +499,7 @@ private fun Recents(view: RecentsView, actions: MainActions) {
         }
         if (!view.allowed) {
             item {
-                EmptyPage("See who called", "Dialer needs your OK to read the call history. It stays on this phone.", { DialArt() }) {
+                EmptyPage("See who called", "Dialer needs your OK to read the call history. It stays on this phone.", { AppIconArt() }) {
                     Filled("Allow call history") { actions.allow("calls") }
                 }
             }

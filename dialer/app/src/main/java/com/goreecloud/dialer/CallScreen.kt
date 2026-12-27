@@ -334,8 +334,8 @@ private fun Face(view: CallView, ink: CallInk, size: Dp) {
     val small = view.photo
     when {
         view.hidden -> Box(Modifier.size(size).clip(CircleShape).background(Color(0xFF00697A)), contentAlignment = Alignment.Center) {
-            // The launcher artwork keeps a safe margin; without it the dial fills the circle.
-            Image(painterResource(R.drawable.dialer_launcher_foreground), null, Modifier.requiredSize(size * 1.64f), contentScale = ContentScale.FillBounds)
+            // Shows the middle 72 of the artwork's 108 units, so both phones stay whole in the circle.
+            Image(painterResource(R.drawable.dialer_launcher_foreground), null, Modifier.requiredSize(size * 1.5f), contentScale = ContentScale.FillBounds)
         }
         small != null -> Image(small, null, Modifier.size(size).clip(CircleShape), contentScale = ContentScale.Crop,
             filterQuality = FilterQuality.High)
