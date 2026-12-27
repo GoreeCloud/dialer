@@ -127,3 +127,16 @@ Checked in CI with invented people on Android 8, 15 and 16, in light, dark and l
 ### 0.4.1-dev new app icon
 
 The app icon is now Front and back: two modern phones, one showing its cameras and one a green call button. It also shows for a withheld caller and where the app asks to read the call history. Nothing else changes: no new permission, and calling, storage and network use are as before.
+
+### 0.5.0-dev revamped screens
+
+The main screens and the call screens are new, after the drawings the founder approved on December 27, 2026. Sections above describe how older versions looked.
+
+- **Three places in the bar:** Calls, Keypad and People. Settings opens from a button at the top, and Back returns to where it was opened.
+- **Calls:** somebody who was missed in the last two days and not spoken to since stands on top, with Call back and Message. Hidden numbers and quiet callers are never put there. A bar shows how long each call took.
+- **Keypad:** one solid panel with large keys, favorites above it, and voicemail on 1 when held. Holding 2 to 9 still brings up its person and never calls by itself.
+- **People:** favorites as large pictures, then everybody by letter.
+- **One page for a person,** from the phone or the family book: photo, numbers with their kind, a star, recent calls with them, and what the family book knows. The phone's own contacts used to open in another app. That is still possible under More.
+- **Calls in progress:** Decline and Answer are two halves of one wide bar, and the buttons of a call form one block. Without a photo, the first letter of the name fills the screen in the person's color. An unknown caller is gray by day and by night.
+- **Photos:** a sharp photo is read once, away from the screen, and kept in memory for at most three people. It is dropped when the app reads its lists again.
+- **Unchanged:** calling, emergency routing, storage and network use. No new permission. From the phone's contacts, Dialer now also reads what kind of number it is, such as Home or Mobile.

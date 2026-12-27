@@ -27,7 +27,6 @@ import android.telecom.TelecomManager
 import android.telecom.PhoneAccountHandle
 import android.telephony.TelephonyManager
 import android.telecom.VideoProfile
-import android.view.Gravity
 import android.view.View
 import android.view.WindowInsets
 import android.view.WindowManager
@@ -54,6 +53,9 @@ class DialerActivity : ComponentActivity() {
     private lateinit var root: LinearLayout
     private var screen = "keypad"
     private var settingsSection = ""
+    /** Where Back leads from Settings and from a person. */
+    private var settingsReturn = "keypad"
+    private var personReturn = "contacts"
     private var phoneRoleDeclined = false
     private var radicaleReturnScreen = "settings"
     private val mainUi = MainUi()
@@ -68,8 +70,13 @@ class DialerActivity : ComponentActivity() {
     private var recentsSearching = false
     private var quietPending = false
     private var permissionAskedAt = 0L
-    // Remote profile navigation is intentionally memory-only; do not serialize vCards.
-    private var selectedProfile: Contact? = null
+    /** The person on the person page. Kept in memory only, never in saved state. */
+    private var selectedPerson: Entry? = null
+    private var personNumbers: List<String> = emptyList()
+    /** The last few large photos, for the top of Calls and for a person. In memory only. */
+    private val largePhotos = object : LinkedHashMap<String, LargePhoto>(4, .75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, LargePhoto>): Boolean = size > 3
+    }
     private val favorites by lazy { FavoritesStore(applicationContext) }
     private val screening by lazy { LocalScreeningStore(applicationContext) }
     private val speedDial by lazy { SpeedDialStore(applicationContext) }
@@ -89,6 +96,8 @@ class DialerActivity : ComponentActivity() {
     // frame. A single bounded worker serializes access and generations discard
     // callbacks from permission changes, Activity recreation, or stale reads.
     private val providerExecutor = BoundedProviderWorker()
+    /** Photos have their own worker, so a large one never holds up the lists. */
+    private val photoWorker = BoundedProviderWorker()
     private var contacts: List<Contact>? = null
     /** Shown while a fresh read runs, so the lists do not blink. Dropped with the permission. */
     private var staleContacts: List<Contact>? = null
@@ -154,12 +163,15 @@ class DialerActivity : ComponentActivity() {
     private data class Contact(val name: String, val number: String, val id: Long,
         val remote: RadicaleCard? = null, val photo: android.graphics.Bitmap? = null,
         /** The photo as the address book stores it. Decoded only for a live call. */
-        val source: EmbeddedContactPhoto? = null)
+        val source: EmbeddedContactPhoto? = null,
+        /** Home, Mobile and so on, in the words of this phone. */
+        val label: String = "")
     /** One person, from the phone, the family book or both. */
     private class Entry(val name: String, val numbers: List<String>, val localId: Long?, val remote: RadicaleCard?,
         val photo: android.graphics.Bitmap?, val favorite: Boolean) {
         val image: ImageBitmap? by lazy { photo?.asImageBitmap() }
     }
+    private class LargePhoto(val image: ImageBitmap?, val ground: Long)
     private data class Recent(val number: String, val type: Int, val whenMs: Long,
         val seconds: Long, val presentation: Int) {
         fun visibleNumber(): String =
@@ -175,6 +187,7 @@ class DialerActivity : ComponentActivity() {
             screen = savedInstanceState.getString(STATE_SCREEN, "keypad")
                 .takeIf { it in listOf("keypad", "recents", "contacts", "settings", "call") }
                 ?: "keypad"
+            settingsReturn = savedInstanceState.getString("settings_return", "keypad").takeIf { it in TABS } ?: "keypad"
             settingsSection = savedInstanceState.getString("settings_section", "").takeIf { it in listOf("calls", "speed", "screening", "privacy", "radicale") } ?: ""
             radicaleReturnScreen = savedInstanceState.getString("radicale_return", "settings").takeIf { it == "contacts" } ?: "settings"
             enteredNumber = savedInstanceState.getString(STATE_DRAFT, "")
@@ -206,8 +219,11 @@ class DialerActivity : ComponentActivity() {
                 // A call draws behind the system bars and keeps its own distance from them.
                 // The main screens draw behind the navigation at the bottom, but stay above the keyboard.
                 val behind = mainHost?.parent === view && bottom < dp(120)
+                // Pictures at the top of the main screens go behind the clock.
+                val main = mainHost?.parent === view
                 mainUi.below = if (behind) bottom else 0
-                if (fullBleed) view.setPadding(0, 0, 0, 0) else view.setPadding(0, top, 0, if (behind) 0 else bottom)
+                mainUi.above = if (main) top else 0
+                if (fullBleed) view.setPadding(0, 0, 0, 0) else view.setPadding(0, if (main) 0 else top, 0, if (behind) 0 else bottom)
                 insets
             }
         }
@@ -221,8 +237,8 @@ class DialerActivity : ComponentActivity() {
                 } else if (screen == "call" && CallSession.foreground()?.state.let { it != null && it != Call.STATE_RINGING }) {
                     // The call goes on; the keypad offers the way back to it.
                     screen = "keypad"; render()
-                } else if (screen == "profile") {
-                    screen = "contacts"; selectedProfile = null; render()
+                } else if (screen == "person") {
+                    leavePerson()
                 } else if (screen == "contacts" && pickingSlot != null) {
                     leavePicking()
                 } else if (screen == "recents" && recentsSearching) {
@@ -232,6 +248,8 @@ class DialerActivity : ComponentActivity() {
                 } else if (screen == "settings" && settingsSection.isNotEmpty()) {
                     settingsSection = ""
                     render()
+                } else if (screen == "settings") {
+                    screen = settingsReturn; render()
                 } else {
                     isEnabled = false
                     try { onBackPressedDispatcher.onBackPressed() } finally { isEnabled = true }
@@ -245,7 +263,8 @@ class DialerActivity : ComponentActivity() {
     override fun onSaveInstanceState(outState: Bundle) {
         // Android-managed Activity state only; not SharedPreferences, backup,
         // analytics or network. Restore partial keypad edits across rotation.
-        outState.putString(STATE_SCREEN, if (screen == "profile") "contacts" else screen)
+        outState.putString(STATE_SCREEN, if (screen == "person") personReturn else screen)
+        outState.putString("settings_return", settingsReturn)
         outState.putString("settings_section", settingsSection)
         outState.putString("radicale_return", radicaleReturnScreen)
         outState.putString(STATE_DRAFT, enteredNumber)
@@ -344,6 +363,7 @@ class DialerActivity : ComponentActivity() {
         callHost = null
         remoteWorker.shutdownNow()
         providerExecutor.shutdownNow()
+        photoWorker.shutdownNow()
         super.onDestroy()
     }
 
@@ -357,6 +377,7 @@ class DialerActivity : ComponentActivity() {
         staleContacts = if (allowed(Manifest.permission.READ_CONTACTS)) contacts ?: staleContacts else null
         staleRecents = if (allowed(Manifest.permission.READ_CALL_LOG)) recentCalls ?: staleRecents else null
         contacts = null
+        largePhotos.clear()
         callerNameIndex = emptyMap()
         rebuildContactIndex()
         recentCalls = null
@@ -400,8 +421,12 @@ class DialerActivity : ComponentActivity() {
             val flags = WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED or WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON
             if (showIncoming) window.addFlags(flags) else window.clearFlags(flags)
         }
-        if (screen != "profile") selectedProfile = null
-        if (screen == "profile" && selectedProfile == null) screen = "contacts"
+        if (screen != "person") selectedPerson = null
+        else {
+            // The lists may have been read again: show the same person as they are now, or go back.
+            selectedPerson = selectedPerson?.let(::current)
+            if (selectedPerson == null) screen = personReturn
+        }
         val live = CallSession.foreground()
         if (screen == "call" && live != null && live.state != Call.STATE_SELECT_PHONE_ACCOUNT) {
             showCallScreen(live)
@@ -415,13 +440,7 @@ class DialerActivity : ComponentActivity() {
         root.requestApplyInsets()
         val largeText = resources.configuration.fontScale >= 1.3f
         val header = column(0).apply { setPadding(dp(20), dp(8), dp(20), dp(10)) }
-        val heading = if (screen == "profile") "Person" else "Phone call"
-        header.addView(label(heading, if (largeText) 26f else 30f, R.color.text_main, true))
-        if (CallSession.foreground() != null && screen != "call") {
-            header.addView(action("Return to call", R.color.surface_tonal, R.color.text_main) {
-                screen = "call"; render()
-            }.apply { topMargin(14) })
-        }
+        header.addView(label("Phone call", if (largeText) 26f else 30f, R.color.text_main, true))
         root.addView(header)
 
         val scroller = ScrollView(this).apply {
@@ -433,9 +452,9 @@ class DialerActivity : ComponentActivity() {
         }
         scroller.addView(body)
         root.addView(scroller, LinearLayout.LayoutParams(-1, 0, 1f))
-        if (screen == "call") renderCall(body) else renderRemoteProfile(body)
+        renderCall(body)
         spaceChildren(body, 10)
-        if (screen == "call") body.addView(action("Back to keypad", R.color.surface_tonal, R.color.text_main) {
+        body.addView(action("Back to keypad", R.color.surface_tonal, R.color.text_main) {
             screen = "keypad"; render()
         }.apply { topMargin(12) })
     }
@@ -487,7 +506,7 @@ class DialerActivity : ComponentActivity() {
             setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnDetachedFromWindow)
             setContent {
                 GoreeCloudExpressiveTheme(accent = GoreeAccent.Lagoon, dynamicWallpaperColors = false,
-                    reduceMotion = !ValueAnimator.areAnimatorsEnabled()) { CallScreen(callUi, callActions, ::systemBarIcons) }
+                    reduceMotion = !ValueAnimator.areAnimatorsEnabled()) { CallScreen(callUi, callActions) { systemBarIcons(it) } }
             }
         }
         callHost = host
@@ -497,10 +516,10 @@ class DialerActivity : ComponentActivity() {
     private fun nightMode(): Boolean = resources.configuration.uiMode and
         android.content.res.Configuration.UI_MODE_NIGHT_MASK == android.content.res.Configuration.UI_MODE_NIGHT_YES
 
-    private fun systemBarIcons(dark: Boolean) {
+    private fun systemBarIcons(dark: Boolean, below: Boolean = dark) {
         WindowCompat.getInsetsController(window, window.decorView).apply {
             isAppearanceLightStatusBars = dark
-            isAppearanceLightNavigationBars = dark
+            isAppearanceLightNavigationBars = below
         }
     }
 
@@ -728,10 +747,14 @@ class DialerActivity : ComponentActivity() {
             setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnDetachedFromWindow)
             setContent {
                 GoreeCloudExpressiveTheme(accent = GoreeAccent.Lagoon, dynamicWallpaperColors = false,
-                    reduceMotion = !ValueAnimator.areAnimatorsEnabled()) { MainScreen(mainUi, mainActions) }
+                    reduceMotion = !ValueAnimator.areAnimatorsEnabled()) {
+                    // The keypad stands on dark teal down to the bottom edge, by day too.
+                    MainScreen(mainUi, mainActions) { light -> systemBarIcons(light, !nightMode() && screen != "keypad") }
+                }
             }
         }
         mainHost = host
+        root.setPadding(0, 0, 0, 0)
         root.addView(host, LinearLayout.LayoutParams(-1, 0, 1f))
         root.requestApplyInsets()
     }
@@ -741,6 +764,7 @@ class DialerActivity : ComponentActivity() {
         return when (screen) {
             "recents" -> MainView(screen, callGoingOn = ongoing, recents = recentsView())
             "contacts" -> MainView(screen, callGoingOn = ongoing, people = peopleView())
+            "person" -> MainView(screen, callGoingOn = ongoing, person = selectedPerson?.let(::personView))
             "settings" -> when (settingsSection) {
                 "calls" -> MainView(screen, settingsSection, ongoing, look = callLook)
                 "speed" -> MainView(screen, settingsSection, ongoing, speed = SpeedDialPolicy.slots.map { SpeedLine(it, speedPerson(it)) })
@@ -842,12 +866,73 @@ class DialerActivity : ComponentActivity() {
                     shown[id] = group
                     CallLine(id, name ?: written(number).ifBlank { "Private number" }, name != null, group.size, kind(call.type), RecentText.length(call.seconds),
                         clock.format(java.util.Date(call.whenMs)), number.isNotBlank(), PersonTint.of(name), name?.let(::initials),
-                        callerKey(number)?.let { combinedPhotoIndex[it] }?.asImageBitmap())
+                        callerKey(number)?.let { combinedPhotoIndex[it] }?.asImageBitmap(), call.seconds)
                 })
             }
+        val missed = if (recentFilter == "All" && !recentsSearching && term.isEmpty()) missedView(calls, shown) else null
         shownCalls = shown
-        return RecentsView(permitted, recentsLoading, recentsFailed, calls.isNotEmpty(), recentFilter, recentsSearching, recentSearch, days)
+        return RecentsView(permitted, recentsLoading, recentsFailed, calls.isNotEmpty(), recentFilter, recentsSearching, recentSearch, days, missed)
     }
+
+    /** Somebody who was missed and not called back yet. People kept quiet do not push themselves to the top. */
+    private fun missedView(calls: List<Recent>, shown: MutableMap<String, List<Recent>>): MissedLine? {
+        val now = System.currentTimeMillis()
+        val quiet = (screening.numbers() + screening.rejected()).mapNotNull(::callerKey).toSet()
+        val rows = calls.filter { kind(it.type) != CallKind.Blocked && it.whenMs <= now }
+        val found = MissedFirst.find(rows.map { MissedFirst.Item(callerKey(it.visibleNumber()), kind(it.type) == CallKind.Missed, it.whenMs) }, now, quiet)
+            ?: return null
+        val call = rows[found.index]
+        val number = call.visibleNumber()
+        val key = callerKey(number) ?: return null
+        val name = localCallerName(number)
+        val id = "missed/${call.whenMs}"
+        shown[id] = listOf(call)
+        val zone = java.time.ZoneId.systemDefault()
+        val day = java.time.Instant.ofEpochMilli(call.whenMs).atZone(zone).toLocalDate()
+        val time = android.text.format.DateFormat.getTimeFormat(this).format(java.util.Date(call.whenMs))
+        val thumb = combinedPhotoIndex[key]
+        val large = largePhoto(key, number, sharpPhotoIndex[key], thumb)
+        return MissedLine(CallLine(id, name ?: written(number), name != null, found.count, CallKind.Missed, null, time, true, PersonTint.of(name),
+            name?.let(::initials), thumb?.asImageBitmap()), MissedFirst.title(name?.substringBefore(' ') ?: written(number), found.count),
+            when (day) {
+                java.time.LocalDate.now(zone) -> "Missed at $time"
+                java.time.LocalDate.now(zone).minusDays(1) -> "Missed yesterday at $time"
+                else -> "Missed ${RecentText.day(day, java.time.LocalDate.now(zone))} at $time"
+            } + numberLabel(key).let { if (it.isBlank()) "" else " · $it" }, large?.image, large?.ground ?: 0xFF1C2628L)
+    }
+
+    /**
+     * The sharpest photo of one person, read away from the screen's own thread. Until it is there the small one stands in,
+     * and nothing is asked twice.
+     */
+    private fun largePhoto(key: String, number: String, source: EmbeddedContactPhoto?, thumb: android.graphics.Bitmap?): LargePhoto? {
+        largePhotos[key]?.let { return it.takeIf { photo -> photo.image != null } }
+        val small = LargePhoto(thumb?.asImageBitmap(), thumb?.let(::ground) ?: 0L)
+        val contactsAllowed = allowed(Manifest.permission.READ_CONTACTS)
+        if (source == null && !contactsAllowed) return small.takeIf { it.image != null }
+        largePhotos[key] = small
+        val app = applicationContext
+        val accepted = photoWorker.post {
+            val best = listOfNotNull(source?.let { CallerPhotos.decode(app, it.bytes, it.mime) },
+                if (contactsAllowed) runCatching { CallerFaces.find(app, number)?.photo }.getOrNull() else null).maxByOrNull { it.width.toLong() * it.height }
+            if (best != null) {
+                val ready = LargePhoto(best.asImageBitmap(), ground(best))
+                runOnUiThread {
+                    if (isFinishing || isDestroyed || largePhotos[key] !== small) return@runOnUiThread
+                    largePhotos[key] = ready
+                    if (screen == "recents" || screen == "person") render()
+                }
+            }
+        }
+        if (!accepted) largePhotos.remove(key)
+        return small.takeIf { it.image != null }
+    }
+
+    private fun ground(photo: android.graphics.Bitmap): Long = runCatching {
+        val soft = if (Build.VERSION.SDK_INT >= 26 && photo.config == android.graphics.Bitmap.Config.HARDWARE) photo.copy(android.graphics.Bitmap.Config.ARGB_8888, false) else photo
+        val tiny = android.graphics.Bitmap.createScaledBitmap(soft, 12, 12, true)
+        IntArray(144).also { tiny.getPixels(it, 0, 12, 0, 0, 12, 12) }.let(PhotoGround::of)
+    }.getOrDefault(PhotoGround.of(intArrayOf()))
 
     private fun kind(type: Int): CallKind = when (type) {
         CallLog.Calls.MISSED_TYPE -> CallKind.Missed
@@ -935,7 +1020,63 @@ class DialerActivity : ComponentActivity() {
     }
 
     private fun openEntry(entry: Entry) {
-        if (entry.remote != null) showRemoteProfile(entry.remote, entry.photo) else entry.localId?.let(::viewContact)
+        personReturn = if (screen in TABS) screen else "contacts"
+        selectedPerson = entry
+        screen = "person"
+        render()
+    }
+
+    /** Only the phone's own contacts say what kind of number it is. */
+    private fun numberLabel(key: String?, id: Long? = null): String = if (key == null || !allowed(Manifest.permission.READ_CONTACTS)) "" else
+        (contacts ?: staleContacts).orEmpty().filter { (id == null || it.id == id) && it.label.isNotBlank() && callerKey(it.number) == key }
+            .map { it.label }.distinct().singleOrNull().orEmpty()
+
+    private fun leavePerson() {
+        selectedPerson = null
+        screen = personReturn
+        render()
+    }
+
+    /** The same person in the lists as they are now. */
+    private fun current(entry: Entry): Entry? {
+        val now = entries()
+        return now.firstOrNull { it === entry }
+            ?: now.firstOrNull { entry.localId != null && it.localId == entry.localId }
+            ?: now.firstOrNull { it.name == entry.name && it.numbers == entry.numbers }
+            // A list that is being read again is empty for a moment. That is no reason to leave the page.
+            ?: entry.takeIf { (contactsLoading && it.localId != null) || remoteLoading }
+    }
+
+    private fun personView(entry: Entry): PersonView {
+        personNumbers = entry.numbers
+        val keys = entry.numbers.mapNotNull(::callerKey).toSet()
+        val key = keys.firstOrNull()
+        val thumb = entry.photo ?: key?.let { combinedPhotoIndex[it] }
+        val source = remoteContacts.firstOrNull { it.remote === entry.remote && entry.remote != null }?.source ?: key?.let { sharpPhotoIndex[it] }
+        val photo = if (key == null) thumb?.asImageBitmap() else largePhoto(key, entry.numbers.first(), source, thumb)?.image
+        val history = if (allowed(Manifest.permission.READ_CALL_LOG)) queryRecentCalls().ifEmpty { staleRecents.orEmpty() } else null
+        val zone = java.time.ZoneId.systemDefault()
+        val today = java.time.LocalDate.now(zone)
+        val clock = android.text.format.DateFormat.getTimeFormat(this)
+        val calls = history?.asSequence()?.filter { call -> callerKey(call.visibleNumber())?.let { it in keys } == true }?.take(12)?.map { call ->
+            val day = java.time.Instant.ofEpochMilli(call.whenMs).atZone(zone).toLocalDate()
+            CallBrief(kind(call.type), RecentText.day(day, today) + ", " + clock.format(java.util.Date(call.whenMs)), RecentText.length(call.seconds), call.seconds)
+        }?.toList()
+        val card = entry.remote
+        val facts = if (card == null) emptyList() else buildList {
+            fun add(what: String, value: String) { if (value.isNotBlank()) add(what to value) }
+            add("Nickname", card.nickname)
+            add("Organization", card.organization)
+            add("Job title", card.title)
+            card.emails.forEach { add("Email", it) }
+            card.addresses.forEach { add("Address", it) }
+            add("Birthday", card.birthday)
+            card.websites.forEach { add("Website", it) }
+            add("Address book", card.bookName.ifBlank { "Family book" })
+        }
+        // A star from the family book is changed there, not here.
+        return PersonView(entry.name, PersonTint.of(entry.name), initials(entry.name), photo, entry.favorite, entry.localId != null && card?.favorite != true,
+            entry.numbers.mapIndexed { index, number -> NumberLine(index.toString(), written(number), numberLabel(callerKey(number), entry.localId)) }, calls, facts, entry.localId != null)
     }
 
     private fun leavePicking() {
@@ -987,7 +1128,23 @@ class DialerActivity : ComponentActivity() {
         private fun person(id: String) = shownPeople[id]
         private fun number(id: String) = shownCalls[id]?.first()?.visibleNumber()?.takeIf { it.isNotBlank() }
         override fun tab(id: String) { settingsSection = ""; pickingSlot = null; screen = id; render() }
+        private fun withNumber(id: String, what: String, use: (String) -> Unit) {
+            val chosen = id.toIntOrNull()?.let(personNumbers::getOrNull)
+            if (chosen != null) use(chosen) else selectedPerson?.let { chooseNumber(it, what, use) }
+        }
+        override fun callNumber(id: String) = withNumber(id, "Call") { enteredNumber = it; placeCall() }
+        override fun messageNumber(id: String) = withNumber(id, "Message", ::openSms)
+        override fun star() { selectedPerson?.localId?.let { favorites.toggle(it); render() } }
+        override fun personMenu() {
+            val local = selectedPerson?.localId ?: return
+            AlertDialog.Builder(this@DialerActivity).setTitle(selectedPerson?.name).setItems(arrayOf(
+                if (selectedPerson?.remote != null) "Open the copy on this phone" else "Open in Contacts")) { _, _ -> viewContact(local) }
+                .setNegativeButton("Cancel", null).show()
+        }
+        override fun fullPhoto(on: Boolean) { callLook.fullPhoto = on; lookChanged(); render() }
+        override fun saveTyped() { createContact(enteredNumber.takeIf { typed -> typed.any(Char::isDigit) }) }
         override fun page(id: String) {
+            if (screen in TABS) settingsReturn = screen
             settingsSection = id
             screen = "settings"
             if (id == "radicale") radicaleReturnScreen = "settings"
@@ -1003,15 +1160,10 @@ class DialerActivity : ComponentActivity() {
         override fun callPerson(id: String) { person(id)?.let { entry -> chooseNumber(entry, "Call") { enteredNumber = it; placeCall() } } }
         override fun useMatch(id: String) { person(id)?.numbers?.firstOrNull()?.let { enteredNumber = it; render() } }
         override fun filter(name: String) { recentFilter = name; render() }
-        override fun moreFilters() {
-            AlertDialog.Builder(this@DialerActivity).setTitle("Show")
-                .setItems(arrayOf("All calls", "Declined calls", "Blocked calls", "How many calls")) { _, index ->
-                    if (index < 3) { recentFilter = listOf("All", "Declined", "Blocked")[index]; render() }
-                    else RecentInsights.from((recentCalls ?: staleRecents).orEmpty().map { it.type }).let {
-                        AlertDialog.Builder(this@DialerActivity).setTitle("The last ${it.total} calls")
-                            .setMessage("${it.missed} missed\n${it.incoming} incoming\n${it.outgoing} outgoing").setPositiveButton("Close", null).show()
-                    }
-                }.setNegativeButton("Cancel", null).show()
+        override fun callCounts() = RecentInsights.from((recentCalls ?: staleRecents).orEmpty().map { it.type }).let {
+            AlertDialog.Builder(this@DialerActivity).setTitle("The last ${it.total} calls")
+                .setMessage("${it.missed} missed\n${it.incoming} incoming\n${it.outgoing} outgoing").setPositiveButton("Close", null).show()
+            Unit
         }
         override fun searchCalls(open: Boolean) { recentsSearching = open; if (!open) recentSearch = ""; render() }
         override fun callTerm(text: String) { recentSearch = text; render() }
@@ -1033,7 +1185,7 @@ class DialerActivity : ComponentActivity() {
         override fun retry() { if (screen == "recents") retryRecentsRead() else retryContactsRead() }
         override fun chooseSource() {
             val books = remoteContacts.mapNotNull { it.remote }.filter { it.bookId.isNotBlank() }.distinctBy { it.bookId }.sortedBy { it.bookName.lowercase(java.util.Locale.ROOT) }
-            if (books.isEmpty()) { radicaleReturnScreen = "contacts"; screen = "settings"; settingsSection = "radicale"; render(); return }
+            if (books.isEmpty()) { radicaleReturnScreen = "contacts"; settingsReturn = "contacts"; screen = "settings"; settingsSection = "radicale"; render(); return }
             val ids = listOf<String?>(null, "") + books.map { it.bookId }
             AlertDialog.Builder(this@DialerActivity).setTitle("Show").setSingleChoiceItems(
                 (listOf("Everyone", "On this phone") + books.map { it.bookName.ifBlank { "Family book" } }).toTypedArray(), ids.indexOf(contactBookFilter)) { dialog, index ->
@@ -1170,8 +1322,7 @@ class DialerActivity : ComponentActivity() {
         contactBookFilter = null
         syncBooks = null
         discoveredBooks = emptyList()
-        selectedProfile = null
-        if (screen == "profile") screen = "contacts"
+        if (screen == "person" && selectedPerson?.remote != null) { selectedPerson = null; screen = "contacts" }
         remoteStatus = if (cleared) "Not connected" else "Could not erase saved session · retry disconnect"
         rebuildContactIndex()
     }
@@ -1312,8 +1463,7 @@ class DialerActivity : ComponentActivity() {
                     discoveredBooks = books
                     remoteContacts = rows
                     contactBookFilter = null
-                    selectedProfile = null
-                    if (screen == "profile") screen = "contacts"
+                    if (screen == "person" && selectedPerson?.remote != null) { selectedPerson = null; screen = "contacts" }
                     remoteStatus = "Connected · replacement saved offline"
                 } else {
                     freshClient.close()
@@ -1424,7 +1574,6 @@ class DialerActivity : ComponentActivity() {
                     discoveredBooks = books
                     syncBooks = requestedScope
                     remoteContacts = rows
-                    selectedProfile = null
                     remoteStatus = "Connected · ${remoteContacts.mapNotNull { it.remote }.distinct().size} profiles" +
                         if (saveFailed) " · offline save failed" else if (login != null) " · saved offline" else ""
                 } else if (result.exceptionOrNull() is RadicaleDirectory.AuthenticationFailed) {
@@ -1443,65 +1592,6 @@ class DialerActivity : ComponentActivity() {
             remoteStatus = "Directory worker busy · retry"
             if (!automatic) render()
         }
-    }
-
-    private fun chooseProfileNumber(card: RadicaleCard, actionName: String, onChosen: (String) -> Unit) {
-        val numbers = card.phones
-        if (numbers.size == 1) onChosen(numbers.single())
-        else if (numbers.isNotEmpty()) AlertDialog.Builder(this).setTitle("$actionName · ${card.name}")
-            .setItems(numbers.toTypedArray()) { _, index -> onChosen(numbers[index]) }
-            .setNegativeButton("Cancel", null).show()
-    }
-
-    private fun showRemoteProfile(card: RadicaleCard, photo: android.graphics.Bitmap?) {
-        // Use the current directory projection, not a stale popup reference.
-        selectedProfile = remoteContacts.firstOrNull { it.remote === card && it.photo === photo } ?: return
-        screen = "profile"
-        render()
-    }
-
-    private fun renderRemoteProfile(body: LinearLayout) {
-        val entry = selectedProfile
-        val card = entry?.remote
-        if (entry == null || card == null || remoteContacts.none { it === entry }) {
-            selectedProfile = null
-            body.addView(emptyState(R.drawable.nav_contacts, "Contact unavailable", "Go back to People to load it again."))
-            body.addView(compactAction("Back to People", false) { screen = "contacts"; render() })
-            return
-        }
-        body.addView(compactAction("Back to People", false) { selectedProfile = null; screen = "contacts"; render() })
-        val hero = column(16).apply { gravity = Gravity.CENTER_HORIZONTAL }
-        val avatar = entry.photo?.let(::photoView) ?: label(initials(card.name), 30f, R.color.brand, true).apply {
-            gravity = Gravity.CENTER; background = rounded(R.color.surface_tonal, 56)
-        }
-        hero.addView(avatar, LinearLayout.LayoutParams(dp(104), dp(104)))
-        hero.addView(label(card.name, 24f, R.color.text_main, true).apply { gravity = Gravity.CENTER })
-        hero.addView(label(card.bookName.ifBlank { "Family book" }, 13f, R.color.text_soft).apply { gravity = Gravity.CENTER })
-        if (card.favorite) hero.addView(label("★ Favorite", 13f, R.color.brand, true))
-        if (card.phones.isNotEmpty()) hero.addView(twoActions("Call" to {
-            chooseProfileNumber(card, "Call") { number ->
-                if (remoteContacts.any { it === entry }) { enteredNumber = number; placeCall() }
-            }
-        }, "Message" to { chooseProfileNumber(card, "Message") { number ->
-            if (remoteContacts.any { it === entry }) openSms(number)
-        } }))
-        body.addView(hero.apply { topMargin(8) })
-        val fields = column(16)
-        fun field(title: String, value: String) {
-            if (value.isNotBlank()) {
-                fields.addView(label(title, 12f, R.color.text_soft, true))
-                fields.addView(label(value, 16f, R.color.text_main))
-            }
-        }
-        field("Nickname", card.nickname)
-        field("Organization", card.organization)
-        field("Job title", card.title)
-        card.phones.forEach { field("Phone", it) }
-        card.emails.forEach { field("Email", it) }
-        card.addresses.forEach { field("Address", it) }
-        field("Birthday", card.birthday)
-        card.websites.forEach { field("Website (text only)", it) }
-        if (fields.childCount > 0) body.addView(fields.apply { topMargin(10) })
     }
 
     private fun loadSpeedDial(slot: Int, expected: String) {
@@ -1674,7 +1764,9 @@ class DialerActivity : ComponentActivity() {
                         ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
                         arrayOf(ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME,
                             ContactsContract.CommonDataKinds.Phone.NUMBER,
-                            ContactsContract.CommonDataKinds.Phone.CONTACT_ID),
+                            ContactsContract.CommonDataKinds.Phone.CONTACT_ID,
+                            ContactsContract.CommonDataKinds.Phone.TYPE,
+                            ContactsContract.CommonDataKinds.Phone.LABEL),
                         null, null, ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME + " ASC",
                         signal
                     )
@@ -1682,7 +1774,8 @@ class DialerActivity : ComponentActivity() {
                         val number = row.getString(1).orEmpty()
                         val id = row.getLong(2)
                         if (number.isNotBlank() && id > 0L)
-                            Contact(row.getString(0).orEmpty().ifBlank { number }, number, id)
+                            Contact(row.getString(0).orEmpty().ifBlank { number }, number, id,
+                                label = ContactsContract.CommonDataKinds.Phone.getTypeLabel(resources, row.getInt(3), row.getString(4))?.toString().orEmpty().take(40))
                         else null
                     })
                 } catch (_: RuntimeException) {
@@ -1708,7 +1801,7 @@ class DialerActivity : ComponentActivity() {
                     rebuildContactIndex()
                     contactsCancellation = null
                     contactsLoading = false
-                    if (screen != "profile") render()
+                    render()
                 }
             }
             if (!accepted) {
@@ -1764,7 +1857,7 @@ class DialerActivity : ComponentActivity() {
                     }
                     recentsCancellation = null
                     recentsLoading = false
-                    if (screen != "profile") render()
+                    render()
                 }
             }
             if (!accepted) {
@@ -2008,27 +2101,6 @@ class DialerActivity : ComponentActivity() {
             setOnClickListener { onClick() }
         }
 
-    private fun compactAction(title: String, primary: Boolean, onClick: () -> Unit) =
-        action(title, if (primary) R.color.brand else R.color.surface_tonal,
-            if (primary) R.color.on_brand else R.color.text_main, onClick).apply {
-            textSize = 13f
-            setPadding(dp(10), dp(4), dp(10), dp(4))
-        }
-
-    private fun emptyState(icon: Int, title: String, description: String) =
-        column(20).apply {
-            gravity = Gravity.CENTER_HORIZONTAL
-            val image = android.widget.ImageView(this@DialerActivity).apply {
-                setImageResource(icon)
-                imageTintList = ColorStateList.valueOf(color(R.color.brand))
-                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-                background = rounded(R.color.surface_tonal, 32)
-                setPadding(dp(16), dp(16), dp(16), dp(16))
-            }
-            addView(image, LinearLayout.LayoutParams(dp(64), dp(64)))
-            addView(label(title, 18f, R.color.text_main, true).apply { gravity = Gravity.CENTER })
-            addView(label(description, 14f, R.color.text_soft).apply { gravity = Gravity.CENTER })
-        }
 
     private fun styleEditor(edit: EditText) {
         edit.background = android.graphics.drawable.StateListDrawable().apply {
@@ -2046,25 +2118,7 @@ class DialerActivity : ComponentActivity() {
         name.trim().split(Regex("\\s+")).filter { it.isNotBlank() }.take(2)
             .mapNotNull { word -> word.firstOrNull { it.isLetterOrDigit() }?.uppercaseChar() }.joinToString("").ifBlank { "?" }
 
-    private fun photoView(photo: android.graphics.Bitmap) =
-        android.widget.ImageView(this).apply {
-            setImageBitmap(photo)
-            scaleType = android.widget.ImageView.ScaleType.CENTER_CROP
-            background = rounded(R.color.surface_tonal, 100)
-            clipToOutline = true
-            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-        }
 
-    private fun twoActions(left: Pair<String, () -> Unit>, right: Pair<String, () -> Unit>): LinearLayout {
-        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        listOf(left, right).forEach { (title, callback) ->
-            val btn = action(title, R.color.surface_tonal, R.color.text_main, callback)
-            val lp = LinearLayout.LayoutParams(0, -2, 1f)
-            lp.setMargins(dp(3), dp(3), dp(3), dp(3))
-            row.addView(btn, lp)
-        }
-        return row
-    }
 
     private fun View.topMargin(dpValue: Int) {
         // LayoutParams are assigned on insertion, so the view's translation is
@@ -2073,7 +2127,8 @@ class DialerActivity : ComponentActivity() {
     }
 
     companion object {
-        private val MAIN_SCREENS = setOf("keypad", "recents", "contacts", "settings")
+        private val TABS = setOf("keypad", "recents", "contacts")
+        private val MAIN_SCREENS = TABS + setOf("person", "settings")
         private const val STATE_SCREEN = "goreecloud.dialer.state.SCREEN"
         private const val STATE_DRAFT = "goreecloud.dialer.state.DRAFT"
         private const val STATE_RECENT_SEARCH = "goreecloud.dialer.state.RECENT_SEARCH"

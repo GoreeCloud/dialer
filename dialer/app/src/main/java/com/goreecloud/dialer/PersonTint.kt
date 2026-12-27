@@ -7,15 +7,16 @@ import java.util.Locale
  * every phone picks the same one without storing or sending anything. Contacts must use the same
  * order and the same rule.
  */
-internal enum class PersonTint(val light: Long, val dark: Long) {
-    Sea(0xFFB9E6EA, 0xFF1C4F58),
-    Coral(0xFFFFD5C7, 0xFF6B3324),
-    Plum(0xFFE6D8F7, 0xFF4A3570),
-    Amber(0xFFFBE3AE, 0xFF5C4412),
-    Leaf(0xFFD3EBCF, 0xFF2C5230),
-    Rose(0xFFF9D3DF, 0xFF672F45),
+/** [light] and [dark] are backgrounds. [ink] is the text on [light], with at least 7 to 1. */
+internal enum class PersonTint(val light: Long, val dark: Long, val ink: Long) {
+    Sea(0xFFB9E6EA, 0xFF1C4F58, 0xFF063F49),
+    Coral(0xFFFFD5C7, 0xFF6B3324, 0xFF5A1F0B),
+    Plum(0xFFE6D8F7, 0xFF4A3570, 0xFF37195F),
+    Amber(0xFFFBE3AE, 0xFF5C4412, 0xFF4A3300),
+    Leaf(0xFFD3EBCF, 0xFF2C5230, 0xFF143E18),
+    Rose(0xFFF9D3DF, 0xFF672F45, 0xFF4A0E2B),
     /** Nobody the phone knows. */
-    Unknown(0xFFE4E4E4, 0xFF2E2E2E);
+    Unknown(0xFFE4E4E4, 0xFF2E2E2E, 0xFF202020);
 
     companion object {
         fun of(name: String?): PersonTint {

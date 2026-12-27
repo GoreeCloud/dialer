@@ -33,6 +33,7 @@ class PersonTintTest {
         }
         PersonTint.entries.forEach { tint ->
             assertTrue(tint.name, contrast(tint.light, 0xFF3A3A3A) >= 4.5)
+            assertTrue(tint.name, contrast(tint.light, tint.ink) >= 7.0)
             assertTrue(tint.name, contrast(tint.dark, 0xFFF4F4F4) >= 4.5)
         }
     }

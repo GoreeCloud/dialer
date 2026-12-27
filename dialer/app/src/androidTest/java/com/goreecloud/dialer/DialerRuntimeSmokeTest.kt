@@ -49,33 +49,39 @@ class DialerRuntimeSmokeTest {
 
     @Test fun keypadAndNavigationAreAvailableWithoutSensitivePermissions() {
         ActivityScenario.launch(DialerActivity::class.java).use {
-            composeRule.onNodeWithText("Type a name or a number").assertIsDisplayed()
+            composeRule.onNodeWithText("Name or number").assertIsDisplayed()
             composeRule.onNodeWithContentDescription("Place phone call").assertIsDisplayed()
-            composeRule.onNodeWithText("Voicemail").assertIsDisplayed()
+            composeRule.onNodeWithContentDescription("Voicemail").assertIsDisplayed()
             tab("contacts")
             composeRule.onNodeWithText("See your people here").assertIsDisplayed()
             composeRule.onNodeWithText("Allow contacts").assertIsDisplayed()
             tab("recents")
             composeRule.onNodeWithText("See who called").assertIsDisplayed()
             composeRule.onNodeWithText("Allow call history").assertIsDisplayed()
-            tab("settings")
-            composeRule.onNodeWithText("When someone calls").assertIsDisplayed()
+            press("Settings")
+            composeRule.waitForIdle()
+            composeRule.onNodeWithText("When someone calls").performScrollTo().assertIsDisplayed()
+            // Back leads to the page Settings was opened from.
+            composeRule.onNodeWithContentDescription("Back").performScrollTo().performClick()
+            composeRule.waitForIdle()
+            composeRule.onNodeWithText("See who called").assertIsDisplayed()
             tab("keypad")
-            composeRule.onNodeWithText("Type a name or a number").assertIsDisplayed()
+            composeRule.onNodeWithText("Name or number").assertIsDisplayed()
         }
     }
 
     @Test fun everySettingsPageOpensAndGoesBack() {
         ActivityScenario.launch(DialerActivity::class.java).use {
-            tab("settings")
+            press("Settings")
+            composeRule.waitForIdle()
             for ((row, inside) in listOf("When someone calls" to "Show who it is when locked", "Speed dial" to "Hold a key to bring up its number. It never calls by itself.",
                 "Contacts" to "Family book", "What Dialer can see" to "Tracks you or shows ads")) {
                 composeRule.onNodeWithText(row).performScrollTo().performClick()
                 composeRule.waitForIdle()
                 composeRule.onNodeWithText(inside).performScrollTo().assertIsDisplayed()
-                press("Back")
+                composeRule.onNodeWithContentDescription("Back").performScrollTo().performClick()
                 composeRule.waitForIdle()
-                composeRule.onNodeWithTag("tab-settings").assertIsDisplayed()
+                composeRule.onNodeWithText("Your phone app", substring = true, ignoreCase = true).performScrollTo().assertIsDisplayed()
             }
             composeRule.onNodeWithText("Quiet callers").performScrollTo().performClick()
             composeRule.waitForIdle()
@@ -87,7 +93,9 @@ class DialerRuntimeSmokeTest {
         val store = SpeedDialStore(InstrumentationRegistry.getInstrumentation().targetContext)
         store.clear()
         ActivityScenario.launch(DialerActivity::class.java).use {
-            composeRule.onNodeWithText("Speed dial").performClick()
+            press("Settings")
+            composeRule.waitForIdle()
+            composeRule.onNodeWithText("Speed dial").performScrollTo().performClick()
             composeRule.waitForIdle()
             composeRule.onAllNodesWithText("Choose someone")[0].performClick()
             composeRule.waitForIdle()
@@ -211,7 +219,7 @@ class DialerRuntimeSmokeTest {
         try {
             val pages = listOf("keypad", "recents", "contacts", "settings")
             for (page in pages) {
-                tab(page)
+                if (page == "settings") press("Settings") else tab(page)
                 composeRule.waitForIdle()
                 instrumentation.waitForIdleSync()
                 // A blank image on some accelerated emulators is not a
