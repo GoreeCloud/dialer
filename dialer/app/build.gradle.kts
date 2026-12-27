@@ -11,8 +11,8 @@ android {
         applicationId = "com.goreecloud.dialer"
         minSdk = 26
         targetSdk = 35
-        versionCode = 20
-        versionName = "0.4.0-dev"
+        versionCode = 21
+        versionName = "0.4.1-dev"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
     compileOptions {

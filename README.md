@@ -91,7 +91,7 @@ With Show who it is when locked turned off, incoming calls above the lock screen
 
 ### Approved launcher provenance
 
-The app icon is the Rotary dial, which the founder approved on December 25, 2026. It replaces the white handset. The files are byte-identical to [brand-assets](https://github.com/GoreeCloud/brand-assets/tree/b7ed193f1d364786d63e4f8232bced7aa109b67b/products/dialer), pinned in `dialer/brand-pin.json` (or `brand-pin.json` in the Android project), and offline CI checks them. Android's themed icons use the one-color version, approved the same day. The small handset glyph on call buttons and notifications still comes from Google Material Icons, so the APK carries its Apache-2.0 license and notice in assets/licenses. No graphic license or trademark permission is given.
+The app icon is Front and back, two modern phones, which the founder chose on December 27, 2026. It replaces the Rotary dial of December 25, 2026. The files are byte-identical to [brand-assets](https://github.com/GoreeCloud/brand-assets/tree/f9758168e9dc62ddc280afead31e2e0494ef4ca9/products/dialer), pinned in `dialer/brand-pin.json` (or `brand-pin.json` in the Android project), and offline CI checks them. Android's themed icons use its one-color version. The small handset glyph on call buttons and notifications still comes from Google Material Icons, so the APK carries its Apache-2.0 license and notice in assets/licenses. No graphic license or trademark permission is given.
 
 ### Interrupted offline directory recovery
 
@@ -123,3 +123,7 @@ The four main screens are new, after the drawings the founder approved on Decemb
 - **Unchanged:** calling, permissions, emergency routing, storage and network use. No new permission.
 
 Checked in CI with invented people on Android 8, 15 and 16, in light, dark and large text, and with a simulated call on Android 15 and 16. Not checked: a real phone with a SIM, a screen reader used by a person, or a carrier. Icons come from Keyline (MIT, notice in assets/licenses).
+
+### 0.4.1-dev new app icon
+
+The app icon is now Front and back: two modern phones, one showing its cameras and one a green call button. It also shows for a withheld caller and where the app asks to read the call history. Nothing else changes: no new permission, and calling, storage and network use are as before.
