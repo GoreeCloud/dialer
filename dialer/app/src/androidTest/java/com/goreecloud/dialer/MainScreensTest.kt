@@ -10,6 +10,7 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
@@ -18,6 +19,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.Density
@@ -185,6 +187,8 @@ class MainScreensTest {
         rule.onNodeWithContentDescription("Call Theo Brandt").performClick(); did("callNumber:")
         rule.onNodeWithContentDescription("Add to favorites").performClick(); did("star")
     }
+    @Test fun aNumberNobodyKnowsIsGrayByDayToo() = show("recents-missed-unknown-light", MainView("recents", recents = recents.copy(
+        missed = missed.copy(call = call("m", null, CallKind.Missed, "4:12 PM"), title = "(312) 555-0188 called", photo = null)))) { rule.onNodeWithText("(312) 555-0188 called").assertIsDisplayed() }
     @Test fun aPersonWithLargeText() = show("person-large-text", MainView("person", person = one), scale = 2f) { rule.onNodeWithContentDescription("Call Nora Field").performScrollTo().assertIsDisplayed() }
 
     @Test fun recentsInDark() = show("recents-dark", MainView("recents", recents = recents), dark = true)
@@ -214,6 +218,17 @@ class MainScreensTest {
         rule.onNodeWithContentDescription("Call Amara Cole").performClick(); did("callPerson:p0")
         rule.onNodeWithContentDescription("New contact").performClick(); did("newPerson")
         rule.onNodeWithContentDescription("Search names and numbers").performTextInput("n"); did("peopleTerm:n")
+    }
+    @Test fun theLetterIndexStaysBesideTheNames() = show("people-index", MainView("contacts", people = people)) {
+        val index = rule.onNodeWithTag("letters").fetchSemanticsNode().boundsInRoot
+        val source = rule.onNodeWithText("Everyone").fetchSemanticsNode().boundsInRoot
+        assertTrue("The index covers what is above the names", index.top >= source.bottom - 1f)
+        // Half way down the index is half way through the letters.
+        rule.onNodeWithTag("letters").performTouchInput { click(center) }
+        rule.waitForIdle()
+        rule.onNodeWithText("Ines Park").assertIsDisplayed()
+        rule.onNodeWithText("Amara Cole").assertDoesNotExist()
+        capture("people-index-used")
     }
     @Test fun peopleInDark() = show("people-dark", MainView("contacts", people = people), dark = true)
     @Test fun peopleWithLargeText() = show("people-large-text", MainView("contacts", people = people), scale = 2f)

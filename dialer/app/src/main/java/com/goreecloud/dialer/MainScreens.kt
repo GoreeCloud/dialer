@@ -3,6 +3,7 @@ package com.goreecloud.dialer
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -61,6 +62,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
@@ -73,6 +75,7 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
@@ -392,13 +395,27 @@ private fun LengthBar(seconds: Long) {
     Box(Modifier.width((seconds / 60f * 1.75f).coerceIn(6f, 105f).dp).height(6.dp).background(LocalPaint.current.brand, CircleShape))
 }
 
-/** A person without a photo: the first letter, very large, in the person's color. */
+/** Large areas in a person's color match the call screen: light by day, deep by night, and gray for nobody known. */
+private fun groundOf(tint: PersonTint, dark: Boolean): Color =
+    if (tint == PersonTint.Unknown) Color(0xFF2B3436) else Color(if (dark) tint.dark else tint.light)
+private fun onGround(tint: PersonTint, dark: Boolean): Color =
+    if (tint == PersonTint.Unknown || dark) Color(0xFFF4F4F4) else Color(tint.ink)
+private fun lightGround(tint: PersonTint, dark: Boolean) = !dark && tint != PersonTint.Unknown
+
+/** A person without a photo: the first letter, very large, in the person's color. Nobody known: the gray figure of the call screen. */
 @Composable
 private fun LetterArt(initials: String?, tint: PersonTint, modifier: Modifier) {
-    BoxWithConstraints(modifier.background(Color(tint.light)).clipToBounds(), contentAlignment = Alignment.CenterEnd) {
-        val letter = Color(tint.ink).copy(alpha = .12f)
+    val dark = LocalPaint.current.dark
+    BoxWithConstraints(modifier.background(groundOf(tint, dark)).clipToBounds(), contentAlignment = Alignment.CenterEnd) {
+        val letter = onGround(tint, dark).copy(alpha = .12f)
         val height = maxHeight
-        if (initials.isNullOrBlank()) Icon(painterResource(R.drawable.ui_user), null, Modifier.offset(x = 20.dp).requiredSize(height * 1.1f), tint = letter)
+        if (initials.isNullOrBlank()) Canvas(Modifier.fillMaxSize()) {
+            val middle = Offset(size.width * .74f, size.height * .4f)
+            val head = minOf(size.height * .21f, size.width * .24f)
+            val figure = if (tint == PersonTint.Unknown) Color(0xFF3A474A) else letter
+            drawCircle(figure, head, middle)
+            drawCircle(figure, head * 2.3f, Offset(middle.x, middle.y + head * 3.65f))
+        }
         else Text(initials.take(1), Modifier.clearAndSetSemantics {}.wrapContentSize(unbounded = true).offset(x = 10.dp), color = letter, fontWeight = FontWeight.Bold,
             fontSize = with(LocalDensity.current) { (height * 1.15f).toSp() }, lineHeight = with(LocalDensity.current) { (height * 1.15f).toSp() },
             style = MaterialTheme.typography.displayLarge, maxLines = 1, softWrap = false)
@@ -496,20 +513,21 @@ private fun Suggestions(view: KeypadView, ui: MainUi, actions: MainActions, room
 /** People as pictures, edge to edge. [rounded] closes the strip with round ends. */
 @Composable
 private fun Portraits(people: List<PersonLine>, height: Dp, rounded: Boolean, actions: MainActions) {
+    val dark = LocalPaint.current.dark
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         val few = people.size <= 4
         val width = if (rounded && few) (maxWidth - 3.dp * (people.size - 1)) / people.size.coerceAtLeast(3) else (height * .72f).coerceAtLeast(84.dp)
         LazyRow(Modifier.fillMaxWidth().then(if (rounded) Modifier.clip(RoundedCornerShape(24.dp)) else Modifier), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
             items(people.size) { index ->
                 val person = people[index]
-                Box(Modifier.width(width).height(height).background(Color(person.tint.light)).clickable(role = Role.Button) { actions.callPerson(person.id) }
+                Box(Modifier.width(width).height(height).background(groundOf(person.tint, dark)).clickable(role = Role.Button) { actions.callPerson(person.id) }
                     .semantics { contentDescription = "Call ${person.name}" }) {
                     if (person.photo != null) {
                         Image(person.photo, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop, alignment = BiasAlignment(0f, -.4f))
                         Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().fillMaxHeight(.46f).background(Brush.verticalGradient(
                             0f to Color.Transparent, .55f to Night.copy(alpha = .66f), 1f to Night.copy(alpha = .86f))))
                     } else LetterArt(person.initials, person.tint, Modifier.fillMaxSize())
-                    Words(person.name.substringBefore(' '), 15, if (person.photo != null) Color.White else Color(person.tint.ink), FontWeight.Bold,
+                    Words(person.name.substringBefore(' '), 15, if (person.photo != null) Color.White else onGround(person.tint, dark), FontWeight.Bold,
                         Modifier.align(Alignment.BottomStart).padding(horizontal = 11.dp, vertical = 8.dp).clearAndSetSemantics {})
                 }
             }
@@ -618,7 +636,7 @@ private fun Calls(view: RecentsView, inCall: Boolean, actions: MainActions) {
     val missed = view.missed.takeIf { view.allowed && !view.failed && view.any && !view.searching }
     // The clock stands on the picture until the list has moved over it.
     val covered by remember { derivedStateOf { list.firstVisibleItemIndex > 0 || list.firstVisibleItemScrollOffset > 500 } }
-    if (!inCall) ClockOn(if (missed != null && !covered) missed.photo == null else !paint.dark)
+    if (!inCall) ClockOn(if (missed != null && !covered) missed.photo == null && lightGround(missed.call.tint, paint.dark) else !paint.dark)
     Box(Modifier.fillMaxSize()) {
         LazyColumn(Modifier.fillMaxSize(), list, contentPadding = PaddingValues(bottom = barSpace)) {
             if (missed != null) item(key = "missed") { MissedHeader(missed, actions) }
@@ -699,14 +717,15 @@ private fun MissedHeader(missed: MissedLine, actions: MainActions) {
     val call = missed.call
     val photo = missed.photo
     val scale = LocalDensity.current.fontScale
-    val ground = if (photo != null) Color(missed.ground) else Color(call.tint.light)
-    val ink = if (photo != null) Color.White else Color(call.tint.ink)
+    val dark = LocalPaint.current.dark
+    val ground = if (photo != null) Color(missed.ground) else groundOf(call.tint, dark)
+    val ink = if (photo != null) Color.White else onGround(call.tint, dark)
     Box(Modifier.fillMaxWidth().heightIn(min = above + 262.dp).clip(RoundedCornerShape(bottomStart = 34.dp, bottomEnd = 34.dp)).background(ground).testTag("missed-header")) {
         if (photo != null) {
             Box(Modifier.matchParentSize()) {
-                Image(photo, null, Modifier.align(Alignment.CenterEnd).fillMaxWidth(.62f).fillMaxHeight(), contentScale = ContentScale.Crop, alignment = BiasAlignment(0f, -.5f))
+                Image(photo, null, Modifier.align(Alignment.CenterEnd).fillMaxWidth(.56f).fillMaxHeight(), contentScale = ContentScale.Crop, alignment = BiasAlignment(0f, -.5f))
             }
-            Box(Modifier.matchParentSize().background(Brush.horizontalGradient(0f to ground, .38f to ground, .66f to ground.copy(alpha = 0f))))
+            Box(Modifier.matchParentSize().background(Brush.horizontalGradient(0f to ground, .5f to ground, .74f to ground.copy(alpha = 0f))))
             Box(Modifier.matchParentSize().background(Brush.verticalGradient(.62f to Color.Transparent, 1f to ground.copy(alpha = .9f))))
         } else LetterArt(call.initials, call.tint, Modifier.matchParentSize())
         Column(Modifier.fillMaxWidth().heightIn(min = above + 262.dp).padding(start = 20.dp, end = 16.dp, top = above + 4.dp, bottom = 20.dp),
@@ -716,10 +735,10 @@ private fun MissedHeader(missed: MissedLine, actions: MainActions) {
                 SettingsIcon(actions, Color.White, Glass)
             }
             Column(Modifier.padding(top = 10.dp)) {
-                // Leave the face free: the name keeps to the left part, where the ground is solid.
-                Column(Modifier.fillMaxWidth(if (photo != null && scale < 1.3f) .62f else 1f)) {
+                // Leave the face free: the name keeps to the left part, where the ground is solid. Large text wraps instead of covering it.
+                Column(Modifier.fillMaxWidth(if (photo != null) .56f else 1f)) {
                     Big(missed.title, if (scale >= 1.3f || missed.title.length > 24) 30 else 38, ink, lines = 3)
-                    Words(missed.detail, 15, ink, FontWeight.Medium, Modifier.padding(top = 8.dp), lines = 2)
+                    Words(missed.detail, 15, ink, FontWeight.Medium, Modifier.padding(top = 8.dp), lines = 3)
                 }
                 Spacer(Modifier.height(16.dp))
                 CallAndMessage("Call back", "Call ${call.title} back", { actions.callBack(call.id) }, { actions.message(call.id) })
@@ -796,6 +815,18 @@ private fun People(view: PeopleView, actions: MainActions) {
     val strip = view.favorites.isNotEmpty() && view.term.isEmpty() && !picking
     val index = letters.size > 4 && !nobody && LocalDensity.current.fontScale < 1.6f
     val before = 3 + if (strip) 1 else 0
+    // The index stands beside the names, never on the pictures above them. It keeps its place while a finger is on it.
+    val density = LocalDensity.current
+    val names by remember(before, above) { derivedStateOf {
+        val seen = list.layoutInfo.visibleItemsInfo
+        val first = seen.firstOrNull { it.index == before }
+        when {
+            first != null -> maxOf(with(density) { first.offset.toDp() }, above)
+            seen.isEmpty() || seen.last().index < before -> null
+            else -> above
+        }
+    } }
+    var held by remember { mutableStateOf<Dp?>(null) }
     Box(Modifier.fillMaxSize()) {
         LazyColumn(Modifier.fillMaxSize(), list, contentPadding = PaddingValues(bottom = if (picking) 24.dp + LocalBelow.current else barSpace)) {
             item {
@@ -840,9 +871,11 @@ private fun People(view: PeopleView, actions: MainActions) {
             if (!nobody && !view.allowed && !picking) item { Box(Modifier.padding(horizontal = 16.dp)) { Quiet("Also show people saved on this phone") { actions.allow("contacts") } } }
         }
         UnderClock(Modifier.align(Alignment.TopCenter), list.canScrollBackward)
-        if (index) Letters(letters.map { it.first },
-            Modifier.align(Alignment.CenterEnd).padding(bottom = if (picking) LocalBelow.current else barSpace)) { at ->
-            scope.launch { list.scrollToItem(before + letters[at].second) }
+        val from = held ?: names
+        if (index && from != null) Letters(letters.map { it.first },
+            Modifier.align(Alignment.TopEnd).padding(top = from, bottom = if (picking) LocalBelow.current else barSpace),
+            { on -> held = if (on) from else null }) { at ->
+            scope.launch { list.scrollToItem(before + letters[at].second, -with(density) { above.roundToPx() }) }
         }
     }
 }
@@ -867,20 +900,26 @@ private fun SourceRow(view: PeopleView, actions: MainActions) {
 
 /** Slide or tap to jump. Hidden from screen readers, which have headings and search. */
 @Composable
-private fun Letters(letters: List<String>, modifier: Modifier, onJump: (Int) -> Unit) {
+private fun Letters(letters: List<String>, modifier: Modifier, onHold: (Boolean) -> Unit, onJump: (Int) -> Unit) {
     val paint = LocalPaint.current
-    BoxWithConstraints(modifier.fillMaxHeight(.72f).width(28.dp), contentAlignment = Alignment.Center) {
-        val each = minOf(20f, maxHeight.value / letters.size)
-        Column(Modifier.clearAndSetSemantics {}.pointerInput(letters) {
+    val hold by rememberUpdatedState(onHold)
+    val jump by rememberUpdatedState(onJump)
+    BoxWithConstraints(modifier.fillMaxHeight().width(28.dp).testTag("letters"), contentAlignment = Alignment.Center) {
+        val each = minOf(22f, maxHeight.value / letters.size)
+        // Too low to read or hit, as on a phone held sideways: scrolling still works.
+        if (each >= 9f) Column(Modifier.clearAndSetSemantics {}.pointerInput(letters) {
             awaitEachGesture {
                 var change = awaitFirstDown()
                 var last = -1
-                while (true) {
-                    change.consume()
-                    val at = (change.position.y / size.height * letters.size).toInt().coerceIn(0, letters.lastIndex)
-                    if (at != last) { last = at; onJump(at) }
-                    change = awaitPointerEvent().changes.firstOrNull { it.id == change.id && it.pressed } ?: break
-                }
+                hold(true)
+                try {
+                    while (true) {
+                        change.consume()
+                        val at = (change.position.y / size.height * letters.size).toInt().coerceIn(0, letters.lastIndex)
+                        if (at != last) { last = at; jump(at) }
+                        change = awaitPointerEvent().changes.firstOrNull { it.id == change.id && it.pressed } ?: break
+                    }
+                } finally { hold(false) }
             }
         }, horizontalAlignment = Alignment.CenterHorizontally) {
             letters.forEach { letter ->
@@ -906,7 +945,7 @@ private fun Person(view: PersonView, inCall: Boolean, actions: MainActions) {
             // Tall enough for a face, and the numbers below still show without scrolling.
             val height = (maxHeight * .62f).coerceIn(300.dp, 560.dp)
             val covered by remember(height) { derivedStateOf { scroll.value > with(density) { (height - above).toPx() } } }
-            if (!inCall) ClockOn(if (covered || view.photo == null) !paint.dark || (view.photo == null && !covered) else false)
+            if (!inCall) ClockOn(if (covered) !paint.dark else view.photo == null && lightGround(view.tint, paint.dark))
             Column(Modifier.fillMaxSize().verticalScroll(scroll).padding(bottom = 28.dp + LocalBelow.current)) {
                 PersonHeader(view, height, actions)
                 Column(Modifier.padding(start = 20.dp, end = 12.dp)) {
@@ -946,8 +985,9 @@ private fun Person(view: PersonView, inCall: Boolean, actions: MainActions) {
 private fun PersonHeader(view: PersonView, height: Dp, actions: MainActions) {
     val above = LocalAbove.current
     val photo = view.photo
-    val ink = if (photo != null) Color.White else Color(view.tint.ink)
-    Box(Modifier.fillMaxWidth().heightIn(min = height).clip(RoundedCornerShape(bottomStart = 34.dp, bottomEnd = 34.dp)).background(if (photo != null) Night else Color(view.tint.light))) {
+    val dark = LocalPaint.current.dark
+    val ink = if (photo != null) Color.White else onGround(view.tint, dark)
+    Box(Modifier.fillMaxWidth().heightIn(min = height).clip(RoundedCornerShape(bottomStart = 34.dp, bottomEnd = 34.dp)).background(if (photo != null) Night else groundOf(view.tint, dark))) {
         if (photo != null) {
             Image(photo, null, Modifier.matchParentSize(), contentScale = ContentScale.Crop, alignment = BiasAlignment(0f, -.6f))
             Box(Modifier.matchParentSize().background(Brush.verticalGradient(.5f to Color.Transparent, .72f to Night.copy(alpha = .66f), 1f to Night.copy(alpha = .92f))))
