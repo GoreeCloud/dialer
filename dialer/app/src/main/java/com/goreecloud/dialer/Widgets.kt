@@ -120,10 +120,15 @@ internal object Widgets {
             // Hidden favorites must not show a face, initial or name-derived color.
             // Keep the slot recognizable without revealing the person's identity.
             val tint = if (named) PersonTint.of(person.name) else PersonTint.Unknown
-            val initial = if (named) person.name.trim().take(1).uppercase() else (index + 1).toString()
             val photo = if (named) person.photo else null
             val tile = RemoteViews(context.packageName, R.layout.widget_person)
-            tile.setImageViewBitmap(R.id.art, WidgetArt.tile(photo, initial, tint, width, (high * density).toInt(), 28 * density, index == 0, index == shown.lastIndex))
+            val height = (high * density).toInt()
+            val round = 28 * density
+            val first = index == 0
+            val last = index == shown.lastIndex
+            val art = if (named) WidgetArt.tile(photo, person.name.trim().take(1).uppercase(), tint, width, height, round, first, last)
+                else WidgetArt.favoriteSlot(index + 1, width, height, round, first, last)
+            tile.setImageViewBitmap(R.id.art, art)
             tile.setTextViewText(R.id.name, if (named) person.name.substringBefore(' ') else "")
             tile.setTextColor(R.id.name, if (photo != null) Color.WHITE else tint.ink.toInt())
             tile.setContentDescription(R.id.person, if (named) "Call ${person.name}" else "Call favorite ${index + 1}")
@@ -232,6 +237,20 @@ internal object WidgetArt {
                 photo(photo, all, .3f)
                 drawRect(all, Paint().apply { shader = LinearGradient(0f, all.height() * .54f, 0f, all.height(), intArrayOf(night(0f), night(.66f), night(.86f)), floatArrayOf(0f, .55f, 1f), Shader.TileMode.CLAMP) })
             }
+        }
+
+    /** A slot number is a control label, not a decorative initial: make it readable even in a narrow tile. */
+    fun favoriteSlot(number: Int, width: Int, height: Int, round: Float, first: Boolean, last: Boolean): Bitmap =
+        draw(width, height, if (first) round else 0f, if (last) round else 0f) {
+            drawColor(PersonTint.Unknown.light.toInt())
+            val size = minOf(this.width, this.height) * .55f
+            val pen = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = PersonTint.Unknown.ink.toInt()
+                typeface = Typeface.create("sans-serif", Typeface.BOLD)
+                textSize = size
+                textAlign = Paint.Align.CENTER
+            }
+            drawText(number.toString(), this.width / 2f, this.height / 2f - (pen.ascent() + pen.descent()) / 2, pen)
         }
 
     fun missed(photo: Bitmap?, initial: String?, tint: PersonTint, width: Int, height: Int, round: Float): Bitmap = draw(width, height, round, round) {

@@ -125,6 +125,21 @@ class WidgetsTest {
         )
     }
 
+    @Test fun hiddenSlotNumbersStayReadableInNarrowTiles() {
+        for (number in 1..4) for ((width, height) in listOf(82 to 420, 90 to 60)) {
+            val bitmap = WidgetArt.favoriteSlot(number, width, height, 28f, true, true)
+            var ink = 0
+            for (y in 0 until bitmap.height) for (x in 0 until bitmap.width) {
+                if (bitmap.getPixel(x, y) == PersonTint.Unknown.ink.toInt()) {
+                    ink++
+                    assertTrue("slot number stays away from both sides", x in width / 8 until width - width / 8)
+                    assertTrue("slot number stays away from top and bottom", y in height / 8 until height - height / 8)
+                }
+            }
+            assertTrue("slot number has solid high-contrast pixels", ink > 0)
+        }
+    }
+
     @Test fun savedFavoritesCanBeReadAndErased() {
         val store = WidgetPeople(app)
         try {
