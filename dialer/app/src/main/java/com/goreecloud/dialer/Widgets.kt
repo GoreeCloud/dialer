@@ -117,12 +117,15 @@ internal object Widgets {
         val width = ((wide - 3 * (shown.size - 1)) * density / shown.size).toInt().coerceAtLeast(1)
         val views = RemoteViews(context.packageName, R.layout.widget_people)
         shown.forEachIndexed { index, person ->
-            val tint = PersonTint.of(person.name)
-            val initial = person.name.trim().take(1).uppercase()
+            // Hidden favorites must not show a face, initial or name-derived color.
+            // Keep the slot recognizable without revealing the person's identity.
+            val tint = if (named) PersonTint.of(person.name) else PersonTint.Unknown
+            val initial = if (named) person.name.trim().take(1).uppercase() else (index + 1).toString()
+            val photo = if (named) person.photo else null
             val tile = RemoteViews(context.packageName, R.layout.widget_person)
-            tile.setImageViewBitmap(R.id.art, WidgetArt.tile(person.photo, initial, tint, width, (high * density).toInt(), 28 * density, index == 0, index == shown.lastIndex))
+            tile.setImageViewBitmap(R.id.art, WidgetArt.tile(photo, initial, tint, width, (high * density).toInt(), 28 * density, index == 0, index == shown.lastIndex))
             tile.setTextViewText(R.id.name, if (named) person.name.substringBefore(' ') else "")
-            tile.setTextColor(R.id.name, if (person.photo != null) Color.WHITE else tint.ink.toInt())
+            tile.setTextColor(R.id.name, if (photo != null) Color.WHITE else tint.ink.toInt())
             tile.setContentDescription(R.id.person, if (named) "Call ${person.name}" else "Call favorite ${index + 1}")
             tile.setOnClickPendingIntent(R.id.person, call(context, person.number, person.several, "person$index"))
             views.addView(android.R.id.background, tile)

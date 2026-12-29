@@ -4,9 +4,11 @@ import android.content.Context
 import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.drawable.BitmapDrawable
 import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.RemoteViews
 import android.widget.TextView
@@ -95,10 +97,33 @@ class WidgetsTest {
         Triple(Widgets.missedView(context, MissedState.Somebody("Theo called", today, "+13125550127", 2, 3, "Theo Brandt", null), true, 340, 150), 340, 150),
         Triple(Widgets.peopleView(context, people, true, 170, 110), 170, 110)) }
 
-    @Test fun namesStayOutWhenTheyAreHidden() = show("hidden", check = { (faces) ->
+    private fun art(view: View): List<Bitmap> = when (view) {
+        is ImageView -> listOf((view.drawable as BitmapDrawable).bitmap)
+        is ViewGroup -> (0 until view.childCount).flatMap { art(view.getChildAt(it)) }
+        else -> emptyList()
+    }
+
+    @Test fun namesStayOutWhenTheyAreHidden() = show("hidden", check = { (faces, different) ->
         assertTrue(texts(faces).isEmpty())
-        assertFalse(spoken(faces).any { "Nora" in it })
-    }) { listOf(Triple(Widgets.peopleView(it, people, false, 360, 150), 360, 150)) }
+        assertTrue(texts(different).isEmpty())
+        val slots = (1..4).map { "Call favorite $it" }
+        assertEquals(slots, spoken(faces))
+        assertEquals(slots, spoken(different))
+        val originalArt = art(faces)
+        val differentArt = art(different)
+        assertEquals(4, originalArt.size)
+        assertEquals(4, differentArt.size)
+        // Changing every name and photo must not change a single pixel of a hidden tile.
+        assertTrue(originalArt.zip(differentArt).all { (one, other) -> one.sameAs(other) })
+    }) { context ->
+        val different = people.reversed().mapIndexed { index, person ->
+            WidgetPerson("Different ${index + 1}", person.number, person.several, person.photo)
+        }
+        listOf(
+            Triple(Widgets.peopleView(context, people, false, 360, 150), 360, 150),
+            Triple(Widgets.peopleView(context, different, false, 360, 150), 360, 150),
+        )
+    }
 
     @Test fun savedFavoritesCanBeReadAndErased() {
         val store = WidgetPeople(app)
