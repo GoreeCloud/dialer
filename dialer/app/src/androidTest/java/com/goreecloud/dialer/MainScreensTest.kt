@@ -309,7 +309,17 @@ class MainScreensTest {
     @Test fun theFirstTipPointsAtTheKey() = show("tip-1", MainView("keypad", keypad = keypad), tip = 1) {
         rule.onNodeWithText("Hold 2 for Grandma").assertIsDisplayed()
         val key = rule.onNodeWithContentDescription("2, ABC. Hold for Grandma June").fetchSemanticsNode().boundsInRoot
-        assertTrue("The tip covers its key", rule.onNodeWithText("Next").fetchSemanticsNode().boundsInRoot.bottom <= key.top)
+        // The tip explicitly chooses the side with more room. Check the whole
+        // bubble and pointer, not the position of its Next label on only one side.
+        val bubble = rule.onNodeWithTag("tip-bubble", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+        val pointer = rule.onNodeWithTag("tip-pointer", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+        assertTrue("The tip covers its key: bubble=$bubble key=$key", bubble.bottom <= key.top || bubble.top >= key.bottom)
+        assertTrue("The pointer covers its key: pointer=$pointer key=$key", pointer.bottom <= key.top || pointer.top >= key.bottom)
+        val available = rule.onNodeWithTag("tip").fetchSemanticsNode().boundsInRoot
+        val above = key.top - available.top > available.bottom - key.bottom
+        assertTrue("The tip must use the side with more room", if (above) bubble.bottom <= key.top && pointer.bottom <= key.top else bubble.top >= key.bottom && pointer.top >= key.bottom)
+        assertTrue("The pointer does not point toward its key", pointer.center.x in key.left..key.right)
+        rule.onNodeWithText("Next").assertIsDisplayed()
         // Nothing behind a tip can be pressed by accident.
         rule.onNodeWithTag("tip").performTouchInput { click(bottomCenter) }
         assertTrue(pressed.isEmpty())

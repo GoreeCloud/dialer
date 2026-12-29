@@ -78,7 +78,7 @@ internal fun Tip(number: Int, person: String?, target: Rect?, actions: MainActio
         }
         // Below the field, above the key: wherever there is more room.
         Layout({
-            Column(Modifier.widthIn(max = 420.dp).fillMaxWidth().clip(RoundedCornerShape(28.dp)).background(TipBack).verticalScroll(rememberScrollState())
+            Column(Modifier.widthIn(max = 420.dp).fillMaxWidth().testTag("tip-bubble").clip(RoundedCornerShape(28.dp)).background(TipBack).verticalScroll(rememberScrollState())
                 .padding(start = 22.dp, end = 12.dp, top = 20.dp, bottom = 10.dp).semantics { liveRegion = LiveRegionMode.Polite }) {
                 Big(title, 24, TipInk, Modifier.padding(end = 8.dp), 3)
                 Words(text, 16, TipInk, FontWeight.Medium, Modifier.padding(top = 8.dp, bottom = 4.dp, end = 8.dp), lines = 9)
@@ -88,7 +88,7 @@ internal fun Tip(number: Int, person: String?, target: Rect?, actions: MainActio
                         contentAlignment = Alignment.Center) { Words(if (number == 1) "Next" else "Got it", 17, TipInk, FontWeight.Bold) }
                 }
             }
-            Canvas(Modifier) {
+            Canvas(Modifier.testTag("tip-pointer")) {
                 val side = 24.dp.toPx()
                 rotate(45f) { drawRoundRect(TipBack, Offset(center.x - side / 2, center.y - side / 2), Size(side, side), CornerRadius(5.dp.toPx())) }
             }
