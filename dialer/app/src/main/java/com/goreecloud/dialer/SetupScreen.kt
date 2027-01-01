@@ -72,8 +72,8 @@ internal fun SetupScreen(view: SetupView, actions: MainActions, darkIcons: (Bool
         Box(Modifier.fillMaxSize().background(Phones.Teal).testTag("setup")) {
             Scene(view.step)
             Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().verticalScroll(rememberScrollState())) {
-                Column(Modifier.fillMaxWidth().background(Brush.verticalGradient(0f to Phones.Teal.copy(alpha = 0f), 1f to Phones.Teal, endY = with(system) { 80.dp.toPx() }))
-                    .padding(start = 24.dp, end = 24.dp, top = 84.dp, bottom = 26.dp + below), horizontalAlignment = Alignment.CenterHorizontally) {
+                Column(Modifier.fillMaxWidth().background(Brush.verticalGradient(0f to Phones.Teal.copy(alpha = 0f), 1f to Phones.Teal, endY = with(system) { 40.dp.toPx() }))
+                    .padding(start = 24.dp, end = 24.dp, top = 44.dp, bottom = 26.dp + below), horizontalAlignment = Alignment.CenterHorizontally) {
                     Column(Modifier.widthIn(max = 520.dp).fillMaxWidth()) {
                         when (view.step) {
                             SetupStep.Hello -> { Say("Hello.", "This is Dialer. It makes your calls, remembers who called, and keeps it all on your phone.", 66); Main("Start", actions::setupNext) }
@@ -100,7 +100,9 @@ internal fun SetupScreen(view: SetupView, actions: MainActions, darkIcons: (Bool
                     }
                 }
             }
-            if (above > 0.dp) Box(Modifier.fillMaxWidth().height(above).background(Phones.Teal.copy(alpha = .55f)))
+            // Keeps the clock readable over the amber phone, and ends without an edge.
+            if (above > 0.dp) Box(Modifier.fillMaxWidth().height(above + 28.dp).background(Brush.verticalGradient(
+                0f to Phones.Teal.copy(alpha = .7f), above / (above + 28.dp) to Phones.Teal.copy(alpha = .6f), 1f to Phones.Teal.copy(alpha = 0f))))
         }
     }
 }
@@ -112,6 +114,7 @@ private fun Scene(step: SetupStep) {
     @Composable fun go(value: Float) = animateFloatAsState(value, if (still) snap() else tween(620, easing = FastOutSlowInEasing), label = "phones").value
     val x = go(to.x); val y = go(to.y); val turn = go(to.turn)
     val backX = go(to.backX); val backY = go(to.backY); val backTurn = go(to.backTurn)
+    val veil = go(if (step == SetupStep.Access) 1f else 0f)
     Canvas(Modifier.fillMaxSize().clearAndSetSemantics {}) {
         // The drawing is 390 wide. On a wide screen it grows a little and stays in the middle.
         val unit = (size.width / 390f).coerceAtMost(size.height / 700f).coerceAtLeast(density * .8f)
@@ -119,8 +122,10 @@ private fun Scene(step: SetupStep) {
         fun place(px: Float, py: Float) = Offset(left + px * unit, py * unit)
         with(Phones) {
             back(place(backX, backY), backTurn, 3.5f * unit)
-            front(place(x, y), turn, 3.5f * unit, Phones.Teal) { face(step) }
+            front(place(x, y), turn, 3.5f * unit, Phones.Teal, if (step == SetupStep.PhoneApp) Phones.Screen else Phones.White) { face(step) }
         }
+        // The step with the list needs the room: there the phones sink into the color, as drawn.
+        if (veil > 0f) drawRect(Brush.verticalGradient(0f to Phones.Teal.copy(alpha = 0f), 1f to Phones.Teal.copy(alpha = veil), startY = 150f * unit, endY = 240f * unit))
     }
 }
 

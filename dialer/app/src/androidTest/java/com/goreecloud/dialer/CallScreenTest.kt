@@ -13,9 +13,11 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -60,7 +62,7 @@ class CallScreenTest {
         instrumentation.context.assets.open("june.webp").use { requireNotNull(BitmapFactory.decodeStream(it)).asImageBitmap() }
     }
     private val twoSounds = listOf(SoundChoice("e", "Phone", "Held to your ear", SoundKind.Phone, true),
-        SoundChoice("s", "Speaker", "", SoundKind.Speaker, false))
+        SoundChoice("s", "Speaker", "Everyone near you hears it", SoundKind.Speaker, false))
     private val threeSounds = twoSounds + SoundChoice("b", "Your earbuds", "Bluetooth", SoundKind.Bluetooth, false)
 
     private fun ringing(photo: ImageBitmap? = null) = CallView(CallPhase.Ringing, "Nora Field", "Mobile · (312) 555-0142",
@@ -177,6 +179,10 @@ class CallScreenTest {
     @Test fun aLongRowOfTonesStaysInSight() = show("keypad-long", talking().copy(tint = PersonTint.Plum), setup = { it.keypad = true; it.typed = "4015550142#77" }) { rule.onNodeWithText("4015550142#77").assertIsDisplayed() }
     @Test fun whereToHearInDark() = show("sound-dark", talking(nora).copy(sound = threeSounds), dark = true, setup = { it.soundOpen = true })
     @Test fun keypadSendsTonesAndShowsThem() = show("keypad", talking(nora), setup = { it.keypad = true }) { ui ->
+        // As drawn, the keys stand at the bottom: below them only Hide keypad and the edge of the screen.
+        val screen = rule.onNodeWithTag("call-screen").fetchSemanticsNode().boundsInRoot
+        val keys = rule.onNodeWithTag("tone-keys", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+        assertTrue("The keys do not reach the bottom: keys=$keys screen=$screen", screen.bottom - keys.bottom < with(rule.density) { 170.dp.toPx() })
         rule.onNodeWithContentDescription("Tone 2").performClick()
         rule.onNodeWithContentDescription("Tone #").performClick()
         assertEquals(listOf("tone:2", "tone:#"), pressed.toList())
@@ -189,6 +195,8 @@ class CallScreenTest {
     }
     @Test fun moreThanTwoSoundsOpenTheList() = show("sound", talking(nora).copy(sound = threeSounds), setup = { it.soundOpen = true }) { ui ->
         rule.onNodeWithText("Where to hear\nthe call").assertIsDisplayed()
+        // Nothing behind the list can be read out or pressed.
+        rule.onNodeWithText("End call").assertDoesNotExist()
         rule.onNodeWithText("Your earbuds").performClick()
         assertEquals(listOf("sound:b"), pressed.toList())
         assertFalse(ui.soundOpen)

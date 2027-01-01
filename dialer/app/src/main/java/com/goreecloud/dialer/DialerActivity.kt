@@ -708,7 +708,7 @@ class DialerActivity : ComponentActivity() {
         val audio = service.callAudioState ?: return emptyList()
         return listOf(
             Triple(CallAudioState.ROUTE_EARPIECE, SoundKind.Phone, "Phone" to "Held to your ear"),
-            Triple(CallAudioState.ROUTE_SPEAKER, SoundKind.Speaker, "Speaker" to ""),
+            Triple(CallAudioState.ROUTE_SPEAKER, SoundKind.Speaker, "Speaker" to "Everyone near you hears it"),
             Triple(CallAudioState.ROUTE_WIRED_HEADSET, SoundKind.Wired, "Headphones" to "Wired"),
             Triple(CallAudioState.ROUTE_BLUETOOTH, SoundKind.Bluetooth, "Bluetooth" to "")
         ).filter { (route, _, _) -> (audio.supportedRouteMask and route) != 0 }
@@ -722,7 +722,7 @@ class DialerActivity : ComponentActivity() {
             val given = endpoint.endpointName.toString().ifBlank { "Other device" }
             val (kind, title, detail) = when (endpoint.endpointType) {
                 android.telecom.CallEndpoint.TYPE_EARPIECE -> Triple(SoundKind.Phone, "Phone", "Held to your ear")
-                android.telecom.CallEndpoint.TYPE_SPEAKER -> Triple(SoundKind.Speaker, "Speaker", "")
+                android.telecom.CallEndpoint.TYPE_SPEAKER -> Triple(SoundKind.Speaker, "Speaker", "Everyone near you hears it")
                 android.telecom.CallEndpoint.TYPE_WIRED_HEADSET -> Triple(SoundKind.Wired, "Headphones", "Wired")
                 android.telecom.CallEndpoint.TYPE_BLUETOOTH -> Triple(SoundKind.Bluetooth, given, "Bluetooth")
                 else -> Triple(SoundKind.Other, given, "")

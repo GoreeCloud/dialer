@@ -165,14 +165,19 @@ internal fun CallScreen(ui: CallUi, actions: CallActions, darkIcons: (Boolean) -
             val low = maxHeight < 700.dp
             val wide = maxWidth > maxHeight
             if (photo != null) FullPhoto(photo) else if (!ui.keypad && !teal) Backdrop(view, ink)
-            when {
-                view.phase == CallPhase.Ringing && photo != null -> RingingOverPhoto(view, ink, low, actions)
-                view.phase == CallPhase.Ringing -> RingingOnColor(view, ink, low, wide, actions)
-                ui.keypad -> InCallKeypad(ui, view, ink, actions)
-                photo != null -> CallOverPhoto(ui, view, ink, low, wide, actions)
-                else -> CallOnColor(ui, view, ink, low, wide, actions)
+            // A call that rings keeps Answer and Decline in reach, so the list of sounds never covers them.
+            val choosing = ui.soundOpen && view.sound.isNotEmpty() && view.phase != CallPhase.Ringing
+            // Behind the list only the photo stays: no name cut in half, and nothing that a screen reader could land on.
+            Box(Modifier.fillMaxSize().then(if (choosing) Modifier.clearAndSetSemantics {} else Modifier)) {
+                when {
+                    view.phase == CallPhase.Ringing && photo != null -> RingingOverPhoto(view, ink, low, actions)
+                    view.phase == CallPhase.Ringing -> RingingOnColor(view, ink, low, wide, actions)
+                    ui.keypad -> InCallKeypad(ui, view, ink, actions)
+                    photo != null -> if (!choosing) CallOverPhoto(ui, view, ink, low, wide, actions)
+                    else -> CallOnColor(ui, view, ink, low, wide, actions)
+                }
             }
-            if (ui.soundOpen && view.sound.isNotEmpty()) SoundSheet(ui, view, dark, actions)
+            if (choosing) SoundSheet(ui, view, dark, actions)
         }
     }
 }
@@ -523,17 +528,25 @@ private fun InCallKeypad(ui: CallUi, view: CallView, ink: CallInk, actions: Call
         // The newest tones stay in sight: long rows get smaller, then lose their beginning.
         val shown = ui.typed.takeLast(16)
         val size = when { low -> 34; shown.length <= 7 -> 60; shown.length <= 10 -> 44; else -> 30 }
-        Text(shown.ifEmpty { " " }, Modifier.fillMaxWidth().weight(1f).padding(start = 8.dp, end = 8.dp, top = if (low) 4.dp else 32.dp), color = ink.text,
-            fontSize = with(LocalDensity.current) { size.dp.toSp() }, lineHeight = with(LocalDensity.current) { (size * 1.1f).dp.toSp() },
-            fontWeight = FontWeight.Bold, letterSpacing = .02.em, maxLines = 1, style = MaterialTheme.typography.displayLarge.copy(fontFeatureSettings = "tnum"))
-        Column(Modifier.widthIn(max = 520.dp).fillMaxWidth().weight(if (low) 6f else 3f, fill = false).clip(RoundedCornerShape(32.dp, 32.dp, 10.dp, 10.dp)), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            listOf("1" to "", "2" to "ABC", "3" to "DEF", "4" to "GHI", "5" to "JKL", "6" to "MNO", "7" to "PQRS", "8" to "TUV",
-                "9" to "WXYZ", "*" to "", "0" to "+", "#" to "").chunked(3).forEach { row ->
-                Row(Modifier.fillMaxWidth().weight(1f, fill = false).heightIn(max = 82.dp), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-                    row.forEach { (digit, letters) -> ToneKey(digit, letters, ink, Modifier.weight(1f)) {
-                        ui.typed = (ui.typed + digit).takeLast(64)
-                        actions.tone(digit[0])
-                    } }
+        // The keys stand at the bottom, where a thumb reaches them. What is left above them belongs to the typed tones.
+        BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) {
+            val lead = if (low) 0.dp else 32.dp
+            // Room for the largest tones, so that the keys keep their place while somebody types.
+            val key = ((maxHeight - lead - (if (low) 38.dp else 66.dp) - 9.dp) / 4).coerceIn(24.dp, 82.dp)
+            Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(shown.ifEmpty { " " }, Modifier.fillMaxWidth().weight(1f).padding(start = 8.dp, end = 8.dp, top = lead), color = ink.text,
+                    fontSize = with(LocalDensity.current) { size.dp.toSp() }, lineHeight = with(LocalDensity.current) { (size * 1.1f).dp.toSp() },
+                    fontWeight = FontWeight.Bold, letterSpacing = .02.em, maxLines = 1, style = MaterialTheme.typography.displayLarge.copy(fontFeatureSettings = "tnum"))
+                Column(Modifier.widthIn(max = 520.dp).fillMaxWidth().clip(RoundedCornerShape(32.dp, 32.dp, 10.dp, 10.dp)).testTag("tone-keys"), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    listOf("1" to "", "2" to "ABC", "3" to "DEF", "4" to "GHI", "5" to "JKL", "6" to "MNO", "7" to "PQRS", "8" to "TUV",
+                        "9" to "WXYZ", "*" to "", "0" to "+", "#" to "").chunked(3).forEach { row ->
+                        Row(Modifier.fillMaxWidth().height(key), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                            row.forEach { (digit, letters) -> ToneKey(digit, letters, ink, Modifier.weight(1f)) {
+                                ui.typed = (ui.typed + digit).takeLast(64)
+                                actions.tone(digit[0])
+                            } }
+                        }
+                    }
                 }
             }
         }

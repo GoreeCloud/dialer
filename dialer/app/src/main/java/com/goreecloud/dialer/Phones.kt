@@ -56,13 +56,13 @@ internal object Phones {
         drawCircle(Glass, 4.8f, Offset(-14f, -35f)); drawCircle(Glass, 4.8f, Offset(-3f, -24f))
     }
 
-    /** The one seen from the front. [gap] keeps it apart from what lies behind it. */
-    fun DrawScope.front(middle: Offset, turn: Float, scale: Float, gap: Color? = null, face: DrawScope.() -> Unit) = at(middle, turn, scale) {
+    /** The one seen from the front. [gap] keeps it apart from what lies behind it, [camera] is the small bar at its top. */
+    fun DrawScope.front(middle: Offset, turn: Float, scale: Float, gap: Color? = null, camera: Color = White, face: DrawScope.() -> Unit) = at(middle, turn, scale) {
         if (gap != null) box(gap, 68f, 110f, 20f)
         box(White, 60f, 102f, 17f)
         box(Screen, 51f, 93f, 13f)
         face()
-        box(White, 17f, 5.5f, 2.75f, 0f, -39.3f)
+        box(camera, 17f, 5.5f, 2.75f, 0f, -39.3f)
     }
 
     fun DrawScope.callButton(y: Float, scale: Float = 1f) {

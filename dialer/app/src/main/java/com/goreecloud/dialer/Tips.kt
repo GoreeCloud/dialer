@@ -70,13 +70,14 @@ internal fun Tip(number: Int, person: String?, target: Rect?, actions: MainActio
     Box(Modifier.fillMaxSize().onGloballyPositioned { origin = it.positionInRoot() }.pointerInput(Unit) { detectTapGestures { } }.testTag("tip")
         .semantics { paneTitle = title }) {
         val spread = with(LocalDensity.current) { 4.dp.toPx() }
+        val clock = LocalAbove.current
         Canvas(Modifier.fillMaxSize().graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)) {
             drawRect(Color(0xFF021418).copy(alpha = .56f))
             val round = CornerRadius(20.dp.toPx())
             drawRoundRect(Color.Black, hole.topLeft, hole.size, round, blendMode = BlendMode.Clear)
             drawRoundRect(TipBack, hole.topLeft - Offset(spread / 2, spread / 2), Size(hole.width + spread, hole.height + spread), round, style = Stroke(spread))
         }
-        // Below the field, above the key: wherever there is more room.
+        // Above the key as drawn, below the field. Without room above, it takes the side that has more.
         Layout({
             Column(Modifier.widthIn(max = 420.dp).fillMaxWidth().testTag("tip-bubble").clip(RoundedCornerShape(28.dp)).background(TipBack).verticalScroll(rememberScrollState())
                 .padding(start = 22.dp, end = 12.dp, top = 20.dp, bottom = 10.dp).semantics { liveRegion = LiveRegionMode.Polite }) {
@@ -94,9 +95,9 @@ internal fun Tip(number: Int, person: String?, target: Rect?, actions: MainActio
             }
         }, Modifier.fillMaxSize()) { parts, limits ->
             val edge = 20.dp.roundToPx(); val gap = 20.dp.roundToPx(); val arrow = 34.dp.roundToPx()
-            val over = hole.top.toInt() - gap; val under = limits.maxHeight - hole.bottom.toInt() - gap
-            val up = over > under
-            val bubble = parts[0].measure(Constraints(maxWidth = limits.maxWidth - 2 * edge, maxHeight = maxOf(over, under, 1) - 8.dp.roundToPx()))
+            val over = hole.top.toInt() - gap - clock.roundToPx(); val under = limits.maxHeight - hole.bottom.toInt() - gap
+            val bubble = parts[0].measure(Constraints(maxWidth = limits.maxWidth - 2 * edge, maxHeight = (maxOf(over, under) - 8.dp.roundToPx()).coerceAtLeast(1)))
+            val up = bubble.height <= over - 8.dp.roundToPx() || over > under
             val point = parts[1].measure(Constraints.fixed(arrow, arrow))
             val x = (hole.center.x.toInt() - bubble.width / 2).coerceIn(edge, maxOf(edge, limits.maxWidth - edge - bubble.width))
             val y = if (up) hole.top.toInt() - gap - bubble.height else hole.bottom.toInt() + gap
