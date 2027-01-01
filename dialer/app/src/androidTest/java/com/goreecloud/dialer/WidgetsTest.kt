@@ -106,7 +106,7 @@ class WidgetsTest {
     @Test fun namesStayOutWhenTheyAreHidden() = show("hidden", check = { (faces, different) ->
         assertTrue(texts(faces).isEmpty())
         assertTrue(texts(different).isEmpty())
-        val slots = (1..4).map { "Call favorite $it" }
+        val slots = (1..4).map { "Show favorite $it in Dialer" }
         assertEquals(slots, spoken(faces))
         assertEquals(slots, spoken(different))
         val originalArt = art(faces)

@@ -131,8 +131,9 @@ internal object Widgets {
             tile.setImageViewBitmap(R.id.art, art)
             tile.setTextViewText(R.id.name, if (named) person.name.substringBefore(' ') else "")
             tile.setTextColor(R.id.name, if (photo != null) Color.WHITE else tint.ink.toInt())
-            tile.setContentDescription(R.id.person, if (named) "Call ${person.name}" else "Call favorite ${index + 1}")
-            tile.setOnClickPendingIntent(R.id.person, call(context, person.number, person.several, "person$index"))
+            tile.setContentDescription(R.id.person, if (named) "Call ${person.name}" else "Show favorite ${index + 1} in Dialer")
+            // Nobody should call someone whose name they cannot see: a hidden favorite comes up on the keypad first.
+            tile.setOnClickPendingIntent(R.id.person, call(context, person.number, person.several || !named, "person$index"))
             views.addView(android.R.id.background, tile)
         }
         return views
