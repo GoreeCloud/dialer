@@ -18,15 +18,28 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Matrix
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Fill
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.vector.PathParser
 import kotlin.math.PI
 import kotlin.math.cos
+
+/**
+ * Android before 9 draws a path at the size it is written in and then enlarges the result, which blurs its edge.
+ * So the path is handed over [times] as large and made small again. Newer versions draw the same picture either way.
+ */
+private fun DrawScope.sharp(path: Path, color: Color, times: Float, line: Stroke? = null, alpha: Float = 1f) {
+    val large = Path().apply { addPath(path); transform(Matrix().apply { scale(times, times) }) }
+    withTransform({ scale(1 / times, 1 / times, Offset.Zero) }) {
+        drawPath(large, color, alpha, if (line == null) Fill else Stroke(line.width * times, cap = line.cap, join = line.join))
+    }
+}
 
 /** The two phones of the app icon, drawn so that they can move. One unit is a 128th of the icon. */
 internal object Phones {
@@ -67,24 +80,24 @@ internal object Phones {
 
     fun DrawScope.callButton(y: Float, scale: Float = 1f) {
         drawCircle(Green, 20f * scale, Offset(0f, y))
-        withTransform({ translate(0f, y); rotate(-135f, Offset.Zero); scale(.29f * scale, .29f * scale, Offset.Zero); translate(-64f, -46f) }) { drawPath(handset, Color.White) }
+        withTransform({ translate(0f, y); rotate(-135f, Offset.Zero); scale(.29f * scale, .29f * scale, Offset.Zero); translate(-64f, -46f) }) { sharp(handset, Color.White, 3f) }
     }
 
     fun DrawScope.tick(y: Float) {
         drawCircle(Green, 20f, Offset(0f, y))
-        drawPath(Path().apply { moveTo(-8.6f, y + .6f); lineTo(-2.9f, y + 6.6f); lineTo(8.9f, y - 6f) }, Color.White,
-            style = Stroke(4.3f, cap = StrokeCap.Round, join = StrokeJoin.Round))
+        sharp(Path().apply { moveTo(-8.6f, y + .6f); lineTo(-2.9f, y + 6.6f); lineTo(8.9f, y - 6f) }, Color.White, 10f,
+            Stroke(4.3f, cap = StrokeCap.Round, join = StrokeJoin.Round))
     }
 
     /** Somebody calls: a figure, Decline and Answer. */
     fun DrawScope.ringing() {
         box(Amber, 51f, 93f, 13f)
         drawCircle(Screen, 13.7f, Offset(0f, -12f))
-        drawPath(Path().apply {
+        sharp(Path().apply {
             moveTo(-25.5f, 25f); cubicTo(-25.5f, 12.5f, -14f, 5.7f, 0f, 5.7f); cubicTo(14f, 5.7f, 25.5f, 12.5f, 25.5f, 25f); lineTo(25.5f, 33.5f)
             arcTo(androidx.compose.ui.geometry.Rect(-.5f, 20.5f, 25.5f, 46.5f), 0f, 90f, false); lineTo(-12.5f, 46.5f)
             arcTo(androidx.compose.ui.geometry.Rect(-25.5f, 20.5f, .5f, 46.5f), 90f, 90f, false); close()
-        }, Screen)
+        }, Screen, 10f)
         drawCircle(Red, 8.8f, Offset(-12.3f, 32f)); drawCircle(Green, 8.8f, Offset(12.3f, 32f))
     }
 }
@@ -138,15 +151,15 @@ internal fun SleepingPhone(modifier: Modifier = Modifier) {
                 drawRoundRect(paint.back, Offset(43f, 25f), Size(42f, 82f), CornerRadius(11f))
                 drawRoundRect(paint.onChosen, Offset(57f, 29.5f), Size(14f, 4.5f), CornerRadius(2.25f))
                 val line = Stroke(3.5f, cap = StrokeCap.Round)
-                for (x in listOf(50f, 69f)) drawPath(Path().apply { moveTo(x, 64f); relativeQuadraticTo(4.5f, 4.5f, 9f, 0f) }, paint.onChosen, style = line)
-                drawPath(Path().apply { moveTo(59f, 79f); relativeQuadraticTo(5f, 3.5f, 10f, 0f) }, paint.onChosen, style = line)
+                for (x in listOf(50f, 69f)) sharp(Path().apply { moveTo(x, 64f); relativeQuadraticTo(4.5f, 4.5f, 9f, 0f) }, paint.onChosen, 4f, line)
+                sharp(Path().apply { moveTo(59f, 79f); relativeQuadraticTo(5f, 3.5f, 10f, 0f) }, paint.onChosen, 4f, line)
             }
             for ((x, y, late) in listOf(Triple(95f, 32f, .35f), Triple(100f, 27f, 0f))) {
                 val at = (now + late) % 1f
                 val large = (.6f + .5f * at) * if (late > 0) 1f else .8f
                 withTransform({ translate(x + 14f * at, y + 8f - 34f * at); scale(large, large, Offset.Zero) }) {
-                    drawPath(Path().apply { moveTo(-4f, -4.5f); lineTo(4f, -4.5f); lineTo(-4f, 4.5f); lineTo(4f, 4.5f) }, paint.onChosen,
-                        alpha = minOf(at / .35f, (1 - at) / .65f, 1f), style = Stroke(2.6f, cap = StrokeCap.Round, join = StrokeJoin.Round))
+                    sharp(Path().apply { moveTo(-4f, -4.5f); lineTo(4f, -4.5f); lineTo(-4f, 4.5f); lineTo(4f, 4.5f) }, paint.onChosen, 4f,
+                        Stroke(2.6f, cap = StrokeCap.Round, join = StrokeJoin.Round), minOf(at / .35f, (1 - at) / .65f, 1f))
                 }
             }
         }
