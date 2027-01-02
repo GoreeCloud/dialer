@@ -116,9 +116,10 @@ internal object Widgets {
         val density = context.resources.displayMetrics.density
         val width = ((wide - 3 * (shown.size - 1)) * density / shown.size).toInt().coerceAtLeast(1)
         val views = RemoteViews(context.packageName, R.layout.widget_people)
+        // A home screen keeps the old tiles when it refreshes a widget. Without this, each refresh would add four more.
+        views.removeAllViews(android.R.id.background)
         shown.forEachIndexed { index, person ->
-            // Hidden favorites must not show a face, initial or name-derived color.
-            // Keep the slot recognizable without revealing the person's identity.
+            // Hidden favorites must not show a face, initial or name-derived color: only a figure and their place in the row.
             val tint = if (named) PersonTint.of(person.name) else PersonTint.Unknown
             val photo = if (named) person.photo else null
             val tile = RemoteViews(context.packageName, R.layout.widget_person)
@@ -127,10 +128,11 @@ internal object Widgets {
             val first = index == 0
             val last = index == shown.lastIndex
             val art = if (named) WidgetArt.tile(photo, person.name.trim().take(1).uppercase(), tint, width, height, round, first, last)
-                else WidgetArt.favoriteSlot(index + 1, width, height, round, first, last)
+                else WidgetArt.somebody(width, height, round, first, last)
             tile.setImageViewBitmap(R.id.art, art)
-            tile.setTextViewText(R.id.name, if (named) person.name.substringBefore(' ') else "")
-            tile.setTextColor(R.id.name, if (photo != null) Color.WHITE else tint.ink.toInt())
+            tile.setTextViewText(R.id.name, if (named) person.name.substringBefore(' ') else "${index + 1}")
+            tile.setTextViewTextSize(R.id.name, android.util.TypedValue.COMPLEX_UNIT_SP, if (named) 15f else 17f)
+            tile.setTextColor(R.id.name, if (photo != null || !named) Color.WHITE else tint.ink.toInt())
             tile.setContentDescription(R.id.person, if (named) "Call ${person.name}" else "Show favorite ${index + 1} in Dialer")
             // Nobody should call someone whose name they cannot see: a hidden favorite comes up on the keypad first.
             tile.setOnClickPendingIntent(R.id.person, call(context, person.number, person.several || !named, "person$index"))
@@ -205,6 +207,8 @@ internal object Widgets {
 /** The pictures in the widgets. A launcher can only show ready pictures, so photo, shade and round corners are drawn here. */
 internal object WidgetArt {
     private const val NIGHT = 0x04141A
+    const val SOMEBODY = 0xFF064D58.toInt()
+    const val FIGURE = 0xFF11707F.toInt()
     private fun night(alpha: Float) = (alpha * 255).toInt() shl 24 or NIGHT
 
     private fun draw(width: Int, height: Int, left: Float, right: Float, paint: Canvas.() -> Unit): Bitmap =
@@ -240,18 +244,23 @@ internal object WidgetArt {
             }
         }
 
-    /** A slot number is a control label, not a decorative initial: make it readable even in a narrow tile. */
-    fun favoriteSlot(number: Int, width: Int, height: Int, round: Float, first: Boolean, last: Boolean): Bitmap =
+    /** Somebody, and not who: the figure of Dialer, the same for everybody. Drawn for this widget, approved January 1, 2027. */
+    fun somebody(width: Int, height: Int, round: Float, first: Boolean, last: Boolean): Bitmap =
         draw(width, height, if (first) round else 0f, if (last) round else 0f) {
-            drawColor(PersonTint.Unknown.light.toInt())
-            val size = minOf(this.width, this.height) * .55f
-            val pen = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = PersonTint.Unknown.ink.toInt()
-                typeface = Typeface.create("sans-serif", Typeface.BOLD)
-                textSize = size
-                textAlign = Paint.Align.CENTER
-            }
-            drawText(number.toString(), this.width / 2f, this.height / 2f - (pen.ascent() + pen.descent()) / 2, pen)
+            val wide = this.width.toFloat(); val high = this.height.toFloat()
+            // The drawing is 90 wide and 150 high. In a tall tile the figure stands on its lower edge.
+            val unit = minOf(wide / 90f, high / 110f)
+            val body = minOf(high, 150f * unit)
+            val top = high - body; val middle = wide / 2
+            val figure = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = FIGURE }
+            drawColor(SOMEBODY)
+            drawCircle(middle, top + body * .36f, 21f * unit, figure)
+            drawPath(Path().apply {
+                moveTo(middle - 48f * unit, high)
+                cubicTo(middle - 48f * unit, top + body * .72f, middle - 27f * unit, top + body * .58f, middle, top + body * .58f)
+                cubicTo(middle + 27f * unit, top + body * .58f, middle + 48f * unit, top + body * .72f, middle + 48f * unit, high)
+                close()
+            }, figure)
         }
 
     fun missed(photo: Bitmap?, initial: String?, tint: PersonTint, width: Int, height: Int, round: Float): Bitmap = draw(width, height, round, round) {

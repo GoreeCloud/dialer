@@ -103,9 +103,11 @@ class WidgetsTest {
         else -> emptyList()
     }
 
-    @Test fun namesStayOutWhenTheyAreHidden() = show("hidden", check = { (faces, different) ->
-        assertTrue(texts(faces).isEmpty())
-        assertTrue(texts(different).isEmpty())
+    @Test fun namesStayOutWhenTheyAreHidden() = show("hidden", check = { (faces, different, small) ->
+        assertEquals(listOf("1", "2"), texts(small))
+        // Only the place in the row, never a name.
+        assertEquals(listOf("1", "2", "3", "4"), texts(faces))
+        assertEquals(listOf("1", "2", "3", "4"), texts(different))
         val slots = (1..4).map { "Show favorite $it in Dialer" }
         assertEquals(slots, spoken(faces))
         assertEquals(slots, spoken(different))
@@ -122,21 +124,35 @@ class WidgetsTest {
         listOf(
             Triple(Widgets.peopleView(context, people, false, 360, 150), 360, 150),
             Triple(Widgets.peopleView(context, different, false, 360, 150), 360, 150),
+            Triple(Widgets.peopleView(context, people, false, 174, 120), 174, 120),
         )
     }
 
-    @Test fun hiddenSlotNumbersStayReadableInNarrowTiles() {
-        for (number in 1..4) for ((width, height) in listOf(82 to 420, 90 to 60)) {
-            val bitmap = WidgetArt.favoriteSlot(number, width, height, 28f, true, true)
-            var ink = 0
+    /** The number is white and stands on the figure or beside it, so every solid color of the tile has to carry white text. */
+    @Test fun hiddenSlotsCarryWhiteText() {
+        for ((width, height) in listOf(82 to 420, 90 to 60, 90 to 150, 350 to 150)) {
+            val bitmap = WidgetArt.somebody(width, height, 0f, true, true)
+            var figure = 0
             for (y in 0 until bitmap.height) for (x in 0 until bitmap.width) {
-                if (bitmap.getPixel(x, y) == PersonTint.Unknown.ink.toInt()) {
-                    ink++
-                    assertTrue("slot number stays away from both sides", x in width / 8 until width - width / 8)
-                    assertTrue("slot number stays away from top and bottom", y in height / 8 until height - height / 8)
-                }
+                val color = bitmap.getPixel(x, y)
+                if (color == WidgetArt.FIGURE) figure++
+                val contrast = 1.05 / (android.graphics.Color.luminance(color) + .05)
+                assertTrue("white on ${Integer.toHexString(color)} has only $contrast", contrast >= 4.5)
             }
-            assertTrue("slot number has solid high-contrast pixels", ink > 0)
+            assertTrue("the figure can be seen in $width x $height", figure > width * height / 12)
+        }
+    }
+
+    /** A home screen applies an update to the tiles that are already there. */
+    @Test fun aRefreshReplacesTheTiles() {
+        instrumentation.runOnMainSync {
+            val frame = FrameLayout(app)
+            val placed = Widgets.peopleView(app, people, true, 360, 150).apply(app, frame)
+            assertEquals(listOf("Nora", "Grandma", "Theo", "Mateo"), texts(placed))
+            Widgets.peopleView(app, people, false, 360, 150).reapply(app, placed)
+            assertEquals(listOf("1", "2", "3", "4"), texts(placed))
+            Widgets.peopleView(app, people.take(2), true, 360, 150).reapply(app, placed)
+            assertEquals(listOf("Nora", "Grandma"), texts(placed))
         }
     }
 
