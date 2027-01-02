@@ -38,6 +38,8 @@ internal class CallNotice(val ringing: Boolean, val name: String?, val detail: S
         val builder = Notification.Builder(context, if (covered || !ringing) OPENED else CALLS)
             .setSmallIcon(R.drawable.ic_phone)
             .setColor(ground).setColorized(true)
+            // Of its own, or Android bundles it with a missed call and hides its buttons.
+            .setGroup("call")
             .setContentTitle(title)
             .setContentText(detail)
             .setCategory(Notification.CATEGORY_CALL)

@@ -62,11 +62,12 @@ for node in re.findall(r"<node [^>]*>", sys.stdin.read()):
   y=$(( (t + u) / 2 ))
   adb_target shell input swipe $(( a + 120 )) "$y" $(( b - 20 )) "$y" 500
 }
-notices() { adb_target shell dumpsys notification --noredact | tr -d '\r' | sed -n "/NotificationRecord.*pkg=$package /,/NotificationRecord.*pkg=/p"; }
+notices() { adb_target shell dumpsys notification --noredact | tr -d '\r' | awk -v own="pkg=$package " '/NotificationRecord\(/ { inside = index($0, own) > 0 } inside'; }
 hang_up() { adb_target emu gsm cancel "$number" >/dev/null 2>&1 || true; }
 unlock() { adb_target shell locksettings clear --old 2580 >/dev/null 2>&1 || true; }
 trap 'hang_up; unlock' EXIT
 
+adb_target shell settings put system screen_off_timeout 1800000
 for permission in READ_CONTACTS READ_CALL_LOG CALL_PHONE READ_PHONE_STATE; do
   adb_target shell pm grant "$package" "android.permission.$permission"
 done
@@ -111,7 +112,7 @@ sleep 2
 adb_target emu gsm call "$number" >/dev/null
 # The banner belongs to Android, outside the app's own window, so ask the notification service.
 for _ in {1..20}; do
-  banner="$(adb_target shell dumpsys notification --noredact | tr -d '\r' | sed -n "/NotificationRecord.*pkg=$package /,/NotificationRecord.*pkg=/p")"
+  banner="$(notices)"
   [[ "$banner" == *"Nora Field"* && "$banner" == *"category=call"* ]] && break
   banner=""; sleep 1
 done
@@ -142,13 +143,16 @@ running="$(notices)"
 [[ "$running" == *"FOREGROUND_SERVICE"* && "$running" == *"Nora Field"* ]] || { printf 'The running call has no lasting notification.\n' >&2; head -c 3000 <<< "$running" >&2; adb_target logcat -d -s Dialer:W | tail -5 >&2; exit 1; }
 [[ "$running" == *"calls_opened"* ]] || { printf 'The running call can cover the call screen with a banner.\n' >&2; exit 1; }
 [[ "$running" != *"$number"* ]] || { printf 'The running call shows the number.\n' >&2; exit 1; }
-adb_target shell cmd statusbar expand-notifications; sleep 2
-expect shade "Nora Field" "Mute" "Speaker" "End call"
+[[ "$running" != *"ranker_group"* ]] || { printf 'Android bundles the call with another notification.\n' >&2; exit 1; }
+adb_target shell cmd statusbar expand-notifications; sleep 3
 shot running; colors running
-tap Mute
-expect muted "Unmute"
-sleep 1; shot running-muted
-tap Unmute
+read -r x y state <<< "$(python3 "$root/dialer/ci/notice-buttons.py" "$screens/real-running-android-$api.png")"
+[[ "$state" == off ]] || { printf 'The notification does not show Mute, switched off.\n' >&2; exit 1; }
+adb_target shell input tap "$x" "$y"; sleep 3
+shot running-muted
+read -r x y state <<< "$(python3 "$root/dialer/ci/notice-buttons.py" "$screens/real-running-muted-android-$api.png")"
+[[ "$state" == on ]] || { printf 'Mute in the notification did nothing.\n' >&2; exit 1; }
+adb_target shell input tap "$x" "$y"; sleep 2
 adb_target shell cmd statusbar collapse; sleep 2
 printf 'The running call has a notification, and Mute works there\n'
 expect running "End call" "Keypad"

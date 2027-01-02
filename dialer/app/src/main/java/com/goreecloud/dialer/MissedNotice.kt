@@ -85,7 +85,7 @@ internal object MissedNotice {
             setImageViewBitmap(R.id.face, face); setTextViewText(R.id.title, missed.title); setTextViewText(R.id.detail, detail)
         }
         return Notification.Builder(context, CallNotice.MISSED)
-            .setSmallIcon(R.drawable.ic_phone).setColor(ground)
+            .setSmallIcon(R.drawable.ic_phone).setColor(ground).setGroup("missed")
             .setContentTitle(missed.title).setContentText(detail)
             .setWhen(missed.at).setShowWhen(true)
             .setStyle(Notification.DecoratedCustomViewStyle()).setCustomContentView(small).setCustomBigContentView(large).setCustomHeadsUpContentView(large)
