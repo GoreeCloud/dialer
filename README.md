@@ -1,11 +1,13 @@
 # GoreeCloud Dialer
 
-**Internal document revision:** rev.4  
-**Last edited:** 2026-12-26T04:42:35-06:00
+**Internal document revision:** rev.5  
+**Last edited:** 2027-01-02T01:38:09+00:00
+
+**Reach the people who matter.**
 
 Native, open-source Android phone application for the GoreeCloud family ecosystem, inspired by the usability of Samsung Phone and Google Phone without copying proprietary code or artwork.
 
-**Development preview — not a certified emergency or primary phone replacement.**
+**Development preview — not a certified emergency or primary phone replacement.** The newest version is 0.6.1-dev. It has not been released.
 
 - Offline keypad, T9 contacts, favorites, speed dial and filtered recents with local contact names and bounded call statistics.
 - Android Telecom default-phone integration and live call controls.
@@ -15,15 +17,16 @@ Native, open-source Android phone application for the GoreeCloud family ecosyste
 
 [Build, implementation details, and test gates](dialer/README.md) · [MIT license](LICENSE)
 
+[Implemented features](docs/IMPLEMENTED%20FEATURES.md) · [Planned features](docs/PLANNED%20FEATURES.md) · [Roadmap](docs/ROADMAP.md) · [Changelogs](docs/CHANGELOGS.md) · [Integrations](docs/INTEGRATIONS.md) · [Competitive objectives](docs/COMPETITIVE-OBJECTIVES.md)
+
 ## Provenance
 
-Standalone source snapshot of the existing MIT-licensed GoreeCloud Android Defaults dialer at historical commit `414e407dc2002555e2dea840ef2af1291bf0a2cf`. That repository was deleted on December 12, 2026, so the commit can no longer be opened. The shared [GoreeCloud UI 1.3.0](https://github.com/GoreeCloud/gc-ui/releases/tag/v1.3.0) library (MIT) is pinned by checksum. Since 0.4.0-dev Keypad, Recents, People, Settings and their pages are Compose screens in the Lagoon colors. The call screen, one person's page and Android's own dialogs are native Views.
+Standalone source snapshot of the existing MIT-licensed GoreeCloud Android Defaults dialer at historical commit `414e407dc2002555e2dea840ef2af1291bf0a2cf`. That repository was deleted on December 12, 2026, so the commit can no longer be opened. The shared [GoreeCloud UI 1.3.0](https://github.com/GoreeCloud/gc-ui/releases/tag/v1.3.0) library (MIT) is pinned by checksum. Since 0.5.0-dev the screens are Compose screens in the Lagoon colors. Confirmations and the sign-in window are still Android's own dialogs, and the page on which Android asks for a SIM is still made of native Views.
 
 ## Roadmap
 
-- Move the remaining native Views to Compose, and accessibility acceptance.
+- Replace Android's own dialogs and the page for choosing a SIM with Dialer's own screens, and accessibility acceptance.
 - Qualify opt-in local screening on physical devices before considering hard blocking or additional caller-intelligence policies.
-- SIM choice, voicemail access, richer contacts and call history.
 - Optional on-device caller intelligence, subject to device capability, privacy and consent.
 - Physical call lifecycle, lock-screen, Bluetooth, multi-SIM and emergency-routing review before stable release.
 
@@ -143,10 +146,6 @@ The main screens and the call screens are new, after the drawings the founder ap
 - **Photos:** a sharp photo is read once, away from the screen, and kept in memory for at most three people. It is dropped when the app reads its lists again.
 - **Unchanged:** calling, emergency routing, storage and network use. No new permission. From the phone's contacts, Dialer now also reads what kind of number it is, such as Home or Mobile.
 
-### 0.6.1-dev questions and answers
-
-After the drawing the founder approved on January 1, 2027. Settings, Help and support, answers seven common questions. One answer is open at a time, and most have a button to the page where it can be solved. It works offline and reads nothing. No new permission.
-
 ### 0.6.0-dev setup guide, tips, widgets and the remaining screens
 
 After the drawings the founder approved on December 27, 2026.
@@ -159,3 +158,7 @@ After the drawings the founder approved on December 27, 2026.
 - **Two animations of its own:** three dots travel between the phones while a call connects, and a phone dozes while there are no calls yet. Both stand still when Android's animations are off, and stop when they are not on screen.
 - **Not in it yet:** the AI page, which waits for the next GoreeCloud UI release; reporting a bug, which waits until GoreeCloud Support takes reports, and GoreeCloud Labs.
 - **Unchanged:** emergency routing and network use. No new permission.
+
+### 0.6.1-dev questions and answers
+
+After the drawing the founder approved on January 1, 2027. Settings, Help and support, answers seven common questions. One answer is open at a time, and most have a button to the page where it can be solved. It works offline and reads nothing. No new permission.
