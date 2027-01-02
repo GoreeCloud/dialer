@@ -1,8 +1,8 @@
 # GoreeCloud Dialer — Android development preview
 
-Internal document revision: rev.2. Last edited: 2027-01-02T07:47:08+00:00.
+Internal document revision: rev.3. Last edited: 2027-01-02T13:35:45+00:00.
 
-This page explains how the app is built and tested, and how older versions worked. What the newest version, 0.7.0-dev, can do is in [Implemented features](../docs/IMPLEMENTED%20FEATURES.md).
+This page explains how the app is built and tested, and how older versions worked. What the newest version, 0.7.1-dev, can do is in [Implemented features](../docs/IMPLEMENTED%20FEATURES.md).
 
 An independently buildable **native Kotlin Android** phone app in the dedicated `GoreeCloud/dialer` repository. This is a functional source implementation proposal, **not a certified default-phone replacement**, signed release, or validated physical-device deployment.
 

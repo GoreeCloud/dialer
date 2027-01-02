@@ -1,11 +1,12 @@
 # Changelogs
 
-Internal document revision: rev.3. Last edited: 2027-01-02T07:47:08+00:00.
+Internal document revision: rev.4. Last edited: 2027-01-02T13:35:45+00:00.
 
 What changed in each development version, newest first. The [README](../README.md) describes each version in full. None of these is a release: Dialer has never been released, and every version is a development build.
 
 | Version | Merged | What changed |
 | --- | --- | --- |
+| 0.7.1-dev (26) | January 2, 2027, [PR #38](https://github.com/GoreeCloud/dialer/pull/38) | The test call is announced exactly like a real call |
 | 0.7.0-dev (25) | January 2, 2027, [PR #37](https://github.com/GoreeCloud/dialer/pull/37) | A new look for the whole app, sliding to answer, own notifications for running and missed calls, and the page When someone calls |
 | 0.6.1-dev (24) | January 1, 2027, [PR #36](https://github.com/GoreeCloud/dialer/pull/36) | Questions and answers in Help and support |
 | 0.6.0-dev (23) | January 1, 2027, [PR #34](https://github.com/GoreeCloud/dialer/pull/34) | Setup guide, two tips, two widgets, the pages Look, Screenshots and Help and support, two animations, and the remaining screens. `SECURITY.md` added |

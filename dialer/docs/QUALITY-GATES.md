@@ -1,8 +1,8 @@
 # GoreeCloud Dialer — Quality and Device Acceptance
 
-Internal document revision: rev.2. Last edited: 2027-01-02T07:47:08+00:00.
+Internal document revision: rev.3. Last edited: 2027-01-02T13:35:45+00:00.
 
-**Status (January 2, 2027, 0.7.0-dev):** Android development preview, **not** certified as a replacement emergency dialer, physically verified release, or signed delivery.
+**Status (January 2, 2027, 0.7.1-dev):** Android development preview, **not** certified as a replacement emergency dialer, physically verified release, or signed delivery.
 
 ## Automated gates
 
