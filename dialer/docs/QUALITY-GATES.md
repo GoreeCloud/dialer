@@ -1,8 +1,8 @@
 # GoreeCloud Dialer — Quality and Device Acceptance
 
-Internal document revision: rev.1. Last edited: 2027-01-02T01:38:09+00:00.
+Internal document revision: rev.2. Last edited: 2027-01-02T07:47:08+00:00.
 
-**Status (January 1, 2027, 0.6.1-dev):** Android development preview, **not** certified as a replacement emergency dialer, physically verified release, or signed delivery.
+**Status (January 2, 2027, 0.7.0-dev):** Android development preview, **not** certified as a replacement emergency dialer, physically verified release, or signed delivery.
 
 ## Automated gates
 
@@ -11,7 +11,7 @@ The pinned CI workflow at [Android Dialer CI](../../.github/workflows/dialer.yml
 - Unit tests: phone-number validation and T9 behavior.
 - Android Lint, debug assembly, and packaged APK name and permission checks.
 - Non-exported notification action receiver, system-bound `InCallService`, no `READ_SMS`, `WRITE_CALL_LOG` or `WRITE_CONTACTS` permission, `INTERNET` only for the family book that a person connects, no unencrypted traffic, and explicit cloud/device transfer exclusions.
-- Disposable Android 26, Android 35 and Android 36 emulator instrumentation: offline navigation, `tel:` deeplink, package permissions, local Favorites persistence/cleanup, a picture of every screen and widget with invented people, and on Android 35 and 36 a simulated call.
+- Disposable Android 26, Android 35 and Android 36 emulator instrumentation: offline navigation, `tel:` deeplink, package permissions, local Favorites persistence/cleanup, a picture of every screen and widget with invented people, and on Android 35 and 36 a simulated call that is missed, slid to answer, muted from its notification and ended.
 - Emulator screenshot artifacts include the rendered default keypad and 1.5× Android system font-scale keypad on API 26/35/36, plus Android 35/36 system dark-mode keypads. The job verifies the keypad heading **and visible primary Call control** in Android's accessibility hierarchy before capture. At large font sizes, the Call action remains pinned above the floating dock while the dial keys scroll. In CI-only testing, a Pixel Launcher ANR dialog sometimes overlays a
   healthy Dialer on Android 35. The capture script now reads complete
   accessibility XML (avoiding grep/pipefail false negatives), tolerates

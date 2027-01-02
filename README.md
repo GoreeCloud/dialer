@@ -1,13 +1,13 @@
 # GoreeCloud Dialer
 
-**Internal document revision:** rev.5  
-**Last edited:** 2027-01-02T01:38:09+00:00
+**Internal document revision:** rev.6  
+**Last edited:** 2027-01-02T07:47:08+00:00
 
 **Reach the people who matter.**
 
 Native, open-source Android phone application for the GoreeCloud family ecosystem, inspired by the usability of Samsung Phone and Google Phone without copying proprietary code or artwork.
 
-**Development preview — not a certified emergency or primary phone replacement.** The newest version is 0.6.1-dev. It has not been released.
+**Development preview — not a certified emergency or primary phone replacement.** The newest version is 0.7.0-dev. It has not been released.
 
 - Offline keypad, T9 contacts, favorites, speed dial and filtered recents with local contact names and bounded call statistics.
 - Android Telecom default-phone integration and live call controls.
@@ -162,3 +162,16 @@ After the drawings the founder approved on December 27, 2026.
 ### 0.6.1-dev questions and answers
 
 After the drawing the founder approved on January 1, 2027. Settings, Help and support, answers seven common questions. One answer is open at a time, and most have a button to the page where it can be solved. It works offline and reads nothing. No new permission.
+
+### 0.7.0-dev the person is the screen
+
+After the drawings the founder approved on January 1, 2027.
+
+- **Calls:** the photo fills the screen, and its own dark color surrounds words and buttons. Without a photo it is the person's color with a large letter. Sliding answers, so a pocket does not; two large buttons can be chosen in its place, and a screen reader gets a plain Answer button. Message declines and opens the messaging app, and never sends anything by itself. Silence stops the ringing.
+- **Keypad:** no boxes around the keys, favorites as round faces. Call names a person when what was typed can only mean them. Emergency and service numbers, codes with star or pound, and complete numbers are always called as typed. Holding Call chooses a SIM.
+- **Calls, People, one person, Settings:** new letters, shapes and colors. "Called you, 12 min" takes the place of symbols.
+- **Notifications:** a call keeps one notification from the first ring to the end, in the color of the photo, with Mute, Speaker and End. Dialer now shows missed calls itself, with Call back and Message, and reminds once after ten minutes unless that was changed. None of them shows a number that belongs to a saved name.
+- **When someone calls:** a new page in Settings for all of this, with a test call that calls nobody.
+- **New permissions:** `FOREGROUND_SERVICE` and `FOREGROUND_SERVICE_PHONE_CALL`, only for the notification of a running call. Android lets only the phone app use them and asks nobody. The part that hears about missed calls accepts that message from Android alone.
+- **Letters:** Figtree by The Figtree Project Authors, under the SIL Open Font License 1.1. It is inside the app, with its license, so nothing is fetched.
+- **Unchanged:** emergency routing and network use.
