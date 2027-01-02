@@ -24,7 +24,7 @@ What changed in each development version, newest first. The [README](../README.m
 
 ## Faults fixed
 
-- **0.7.0-dev:** a running call lost the color and the picture of its notification once it was answered.
+- **0.7.0-dev:** a running call lost the color and the picture of its notification once it was answered, and a banner could cover the open call screen.
 - **0.6.0-dev:** small drawn shapes had jagged edges on Android 8.
 - **0.3.8-dev:** on Android 12 and later the app stopped when a call was answered.
 

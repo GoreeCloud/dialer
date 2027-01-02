@@ -147,6 +147,17 @@ class CallScreenTest {
         said("Silence", "silence")
         rule.onNodeWithContentDescription("Silenced").assertIsNotEnabled()
     }
+    @Test fun aHastyPullOnABusyPhoneStillAnswers() = show("ringing-hasty", ringing(nora)) {
+        // The whole pull arrives at once, as it does when the phone could not draw in between.
+        rule.onNodeWithTag("slide-to-answer").performTouchInput {
+            down(Offset(60.dp.toPx(), centerY))
+            val end = width - 20.dp.toPx()
+            for (step in 1..6) moveTo(Offset(60.dp.toPx() + (end - 60.dp.toPx()) * step / 6, centerY), delayMillis = 1)
+            advanceEventTime(300); up()
+        }
+        rule.waitForIdle()
+        assertEquals(listOf("answer"), pressed.toList())
+    }
     @Test fun aScreenReaderGetsAPlainButton() = show("ringing-for-a-reader", ringing(nora)) {
         rule.onNodeWithContentDescription("Answer").performSemanticsAction(SemanticsActions.OnClick)
         assertEquals(listOf("answer"), pressed.toList())

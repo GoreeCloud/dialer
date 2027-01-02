@@ -15,6 +15,10 @@ object CallSession {
     var service: PhoneInCallService? = null
         private set
 
+    /** The call screen is open and in front. A banner would only cover it. */
+    var onScreen = false
+        set(value) { if (field != value) { field = value; service?.refreshNotification() } }
+
     fun bind(value: PhoneInCallService) {
         if (service === value) return
         if (service != null) {

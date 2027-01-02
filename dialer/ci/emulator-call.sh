@@ -131,6 +131,9 @@ fi
 adb_target shell am start -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -n "$package/.DialerActivity" >/dev/null
 expect ringing "Nora Field" "Decline" "Answer"
 sleep 1; shot ringing; colors ringing --photo
+# The banner has gone, so that it does not cover the call screen.
+opened="$(notices)"
+[[ "$opened" == *"calls_opened"* ]] || { printf 'The banner stays over the open call screen.\n' >&2; head -c 2000 <<< "$opened" >&2; exit 1; }
 slide_answer
 expect active "Nora Field" "Mute" "End call"
 sleep 2; shot active; colors active --photo

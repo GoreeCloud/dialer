@@ -362,6 +362,7 @@ class DialerActivity : ComponentActivity() {
         invalidateProviderCaches()
         if (::root.isInitialized) render()
         resumedForSync = true
+        CallSession.onScreen = screen == "call" && callHost?.parent === root && callUiToken != null
         syncHandler.removeCallbacks(syncTick)
         syncHandler.postDelayed(syncTick, 5000L)
         if (screen == "recents" && setup == null) { missedSeen = true; MissedNotice.seen(this) }
@@ -370,6 +371,7 @@ class DialerActivity : ComponentActivity() {
     override fun onPause() {
         resumedForSync = false
         missedSeen = false
+        CallSession.onScreen = false
         syncHandler.removeCallbacks(syncTick)
         updateWidgets()
         super.onPause()
@@ -477,8 +479,10 @@ class DialerActivity : ComponentActivity() {
         if (live != null || screen != "call") trying = false
         if (screen == "call" && live != null && live.state != Call.STATE_SELECT_PHONE_ACCOUNT) {
             showCallScreen(live)
+            CallSession.onScreen = resumedForSync
             return
         }
+        CallSession.onScreen = false
         if (trying) {
             callUiToken = null
             callUi.view = CallView(CallPhase.Ringing, "Test call", "Nobody is calling", PersonTint.Sea, "T", fullPhoto = callLook.fullPhoto, answerByTap = callLook.answerByTap, canMessage = true)

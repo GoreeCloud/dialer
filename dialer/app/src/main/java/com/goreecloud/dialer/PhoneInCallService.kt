@@ -147,7 +147,7 @@ class PhoneInCallService : InCallService() {
             CallNotice.tell(this, CallActionReceiver.DECLINE, 11, token), CallNotice.tell(this, CallActionReceiver.ANSWER, 12, token), CallNotice.tell(this, CallActionReceiver.END, 13, token))
         // Android 14+ user/system may deny full-screen access; the ordinary notification stays.
         val fullScreen = Build.VERSION.SDK_INT < 34 || notifications.canUseFullScreenIntent()
-        val covered = ringing && opensByItself()
+        val covered = ringing && (CallSession.onScreen || opensByItself())
         try {
             val built = notice.build(this, foreground = true, fullScreen = fullScreen, covered = covered)
             if (Build.VERSION.SDK_INT >= 29) startForeground(CallNotice.CALL_ID, built, ServiceInfo.FOREGROUND_SERVICE_TYPE_PHONE_CALL) else startForeground(CallNotice.CALL_ID, built)

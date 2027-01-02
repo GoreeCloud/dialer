@@ -1,7 +1,7 @@
 package com.goreecloud.dialer
 
 import androidx.annotation.DrawableRes
-import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
@@ -49,6 +49,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -376,7 +377,8 @@ private fun Large(@DrawableRes icon: Int, label: String, back: Color, low: Boole
 private fun SlideToAnswer(ink: CallInk, height: Dp, onAnswer: () -> Unit) {
     val answer by rememberUpdatedState(onAnswer)
     val scope = rememberCoroutineScope()
-    val at = remember { Animatable(0f) }
+    // Follows the finger at once. Going through an animation here could lose a part of a fast pull.
+    var at by remember { mutableFloatStateOf(0f) }
     val thumb = 108.dp
     val edge = 5.dp
     val shape = RoundedCornerShape(height / 2)
@@ -384,20 +386,22 @@ private fun SlideToAnswer(ink: CallInk, height: Dp, onAnswer: () -> Unit) {
         .semantics(mergeDescendants = true) { contentDescription = "Answer"; role = Role.Button; onClick("Answer") { answer(); true } }.testTag("slide-to-answer")) {
         val room = with(LocalDensity.current) { (maxWidth - thumb - edge * 2).toPx() }.coerceAtLeast(1f)
         val large = LocalDensity.current.fontScale >= 1.3f
-        Box(Modifier.fillMaxSize().pointerInput(room) { detectTapGestures { scope.launch { if (at.value == 0f) { at.animateTo(room * .16f, tween(140)); at.animateTo(0f, tween(260)) } } } })
-        Row(Modifier.fillMaxSize().padding(start = thumb + 20.dp, end = 22.dp).graphicsLayer { alpha = (1f - at.value / room * 1.7f).coerceIn(0f, 1f) }.clearAndSetSemantics {},
+        Box(Modifier.fillMaxSize().pointerInput(room) { detectTapGestures { scope.launch { if (at == 0f) { animate(0f, room * .16f, animationSpec = tween(140)) { to, _ -> at = to }; animate(at, 0f, animationSpec = tween(260)) { to, _ -> at = to } } } } })
+        Row(Modifier.fillMaxSize().padding(start = thumb + 20.dp, end = 22.dp).graphicsLayer { alpha = (1f - at / room * 1.7f).coerceIn(0f, 1f) }.clearAndSetSemantics {},
             verticalAlignment = Alignment.CenterVertically) {
             Label(if (large) "Slide" else "Slide to answer", 20, ink.text, FontWeight.SemiBold, Modifier.weight(1f), lines = 1)
             Icon(painterResource(R.drawable.ui_chevron_right), null, Modifier.size(24.dp), tint = ink.text)
         }
-        Box(Modifier.align(Alignment.CenterStart).offset { IntOffset((edge.toPx() + at.value).roundToInt(), 0) }.size(thumb, height - edge * 2).clip(shape).background(AnswerGreen)
-            .draggable(rememberDraggableState { by -> scope.launch { at.snapTo((at.value + by).coerceIn(0f, room)) } }, Orientation.Horizontal, onDragStopped = { speed ->
-                if (at.value >= room * .6f || (speed > 1800f && at.value > room * .3f)) {
-                    at.animateTo(room, tween(90)); answer()
+        Box(Modifier.align(Alignment.CenterStart).offset { IntOffset((edge.toPx() + at).roundToInt(), 0) }.size(thumb, height - edge * 2).clip(shape).background(AnswerGreen)
+            .draggable(rememberDraggableState { by -> at = (at + by).coerceIn(0f, room) }, Orientation.Horizontal, onDragStopped = { speed ->
+                if (at >= room * .6f || (speed > 1800f && at > room * .3f)) {
+                    // Answer first: nobody should wait for a movement to end.
+                    answer()
+                    animate(at, room, animationSpec = tween(90)) { to, _ -> at = to }
                     // If Android could not answer, the slider comes back.
                     delay(1800)
                 }
-                at.animateTo(0f, tween(220))
+                animate(at, 0f, animationSpec = tween(220)) { to, _ -> at = to }
             }), contentAlignment = Alignment.Center) {
             Icon(painterResource(R.drawable.call_phone_fill), null, Modifier.size(30.dp), tint = Color.White)
         }
