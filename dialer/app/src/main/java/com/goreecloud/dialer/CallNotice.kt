@@ -159,7 +159,7 @@ class TryCallService : Service() {
         val open = PendingIntent.getActivity(this, 22, Intent(this, DialerActivity::class.java).setAction("try").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         val notice = CallNotice(true, "Test call", "Nobody is calling", null, CallNotice.TEAL, 0, extra, null, null, null, null, open, done, done, done)
-        // Exactly like a real call, or Android shows only a small sign beside the clock.
+        // Exactly like a real call, or the test would say nothing about one.
         val fullScreen = Build.VERSION.SDK_INT < 34 || getSystemService(NotificationManager::class.java).canUseFullScreenIntent()
         val shown = runCatching {
             val built = notice.build(this, foreground = true, fullScreen = fullScreen, covered = false)

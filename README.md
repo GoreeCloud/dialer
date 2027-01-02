@@ -178,4 +178,4 @@ After the drawings the founder approved on January 1, 2027.
 
 ### 0.7.1-dev the test call looks like a real one
 
-On Android 17 the test call under When someone calls showed only a small sign beside the clock. Now it is announced exactly like a real call. No new permission.
+The test call under When someone calls left out one thing that a real call has: the right to open over the lock screen. Now both are announced in the same way. Where another app has switched off Android's notification panel, no app can show a banner; Full screen works there too. No new permission.
