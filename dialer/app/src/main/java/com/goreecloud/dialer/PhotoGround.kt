@@ -6,17 +6,16 @@ import kotlin.math.pow
 internal object PhotoGround {
     private const val FALLBACK = 0xFF1C2628L
 
-    /** [pixels] are ARGB. The result is dark enough for white text: at least 7 to 1. */
+    /** [pixels] are ARGB. The result keeps their hue, and is dark enough for white text of any size: at least 11 to 1. */
     fun of(pixels: IntArray): Long {
         if (pixels.isEmpty()) return FALLBACK
-        var red = pixels.sumOf { (it shr 16 and 0xFF).toLong() }.toFloat() / pixels.size
-        var green = pixels.sumOf { (it shr 8 and 0xFF).toLong() }.toFloat() / pixels.size
-        var blue = pixels.sumOf { (it and 0xFF).toLong() }.toFloat() / pixels.size
-        repeat(40) {
-            if (whiteContrast(red, green, blue) >= 8f) return@repeat
-            red *= .9f; green *= .9f; blue *= .9f
-        }
-        return 0xFF000000L or (red.toLong() shl 16) or (green.toLong() shl 8) or blue.toLong()
+        fun mean(shift: Int) = pixels.sumOf { (it shr shift and 0xFF).toLong() }.toFloat() / pixels.size
+        val plain = floatArrayOf(mean(16), mean(8), mean(0))
+        // Mixing many pixels makes gray. Move each part away from gray again.
+        val gray = plain.sum() / 3
+        val color = FloatArray(3) { (gray + (plain[it] - gray) * 1.7f).coerceIn(0f, 255f) }
+        repeat(60) { if (whiteContrast(color[0], color[1], color[2]) < 12f) for (at in color.indices) color[at] *= .92f }
+        return 0xFF000000L or (color[0].toLong() shl 16) or (color[1].toLong() shl 8) or color[2].toLong()
     }
 
     fun whiteContrast(red: Float, green: Float, blue: Float): Float {

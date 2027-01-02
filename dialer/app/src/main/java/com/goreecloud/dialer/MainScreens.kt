@@ -1,8 +1,8 @@
 package com.goreecloud.dialer
 
 import androidx.annotation.DrawableRes
-import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -251,10 +251,13 @@ internal fun RoundIcon(@DrawableRes icon: Int, label: String, tint: Color = Loca
 private fun SettingsIcon(actions: MainActions, tint: Color = LocalPaint.current.text, back: Color = Color.Transparent) =
     RoundIcon(R.drawable.ui_tune, "Settings", tint, back) { actions.page("") }
 
+/** A tall photo has the face in its upper part. */
+internal val FaceFirst = BiasAlignment(0f, -.64f)
+
 @Composable
 internal fun Avatar(initials: String?, tint: PersonTint, photo: ImageBitmap?, size: Dp) {
     val shape = CircleShape
-    if (photo != null) Image(photo, null, Modifier.size(size).clip(shape), contentScale = ContentScale.Crop)
+    if (photo != null) Image(photo, null, Modifier.size(size).clip(shape), contentScale = ContentScale.Crop, alignment = FaceFirst)
     else Box(Modifier.size(size).background(Color(tint.light), shape), contentAlignment = Alignment.Center) {
         if (initials != null) Text(initials, Modifier.clearAndSetSemantics {}, color = Color(tint.ink), fontWeight = FontWeight.Bold,
             fontSize = with(LocalDensity.current) { (size * .36f).toSp() }, lineHeight = with(LocalDensity.current) { (size * .44f).toSp() },
@@ -399,7 +402,7 @@ internal fun LetterArt(initials: String?, tint: PersonTint, modifier: Modifier) 
     val dark = LocalPaint.current.dark
     BoxWithConstraints(modifier.background(groundOf(tint, dark)).clipToBounds(), contentAlignment = Alignment.CenterEnd) {
         val letter = onGround(tint, dark).copy(alpha = .12f)
-        val height = maxHeight
+        val height = minOf(maxHeight, maxWidth * 1.25f)
         if (initials.isNullOrBlank()) Canvas(Modifier.fillMaxSize()) {
             val middle = Offset(size.width * .74f, size.height * .4f)
             val head = minOf(size.height * .21f, size.width * .24f)
@@ -407,7 +410,7 @@ internal fun LetterArt(initials: String?, tint: PersonTint, modifier: Modifier) 
             drawCircle(figure, head, middle)
             drawCircle(figure, head * 2.3f, Offset(middle.x, middle.y + head * 3.65f))
         }
-        else Text(initials.take(1), Modifier.clearAndSetSemantics {}.wrapContentSize(unbounded = true).offset(x = 10.dp), color = letter, fontWeight = FontWeight.Bold,
+        else Text(initials.take(1), Modifier.clearAndSetSemantics {}.wrapContentSize(unbounded = true).offset(x = if (maxWidth < 200.dp) 0.dp else 10.dp), color = letter, fontWeight = FontWeight.Bold,
             fontSize = with(LocalDensity.current) { (height * 1.15f).toSp() }, lineHeight = with(LocalDensity.current) { (height * 1.15f).toSp() },
             style = MaterialTheme.typography.displayLarge, maxLines = 1, softWrap = false)
     }
@@ -689,7 +692,7 @@ private fun Calls(view: RecentsView, inCall: Boolean, actions: MainActions) {
                     horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                     listOf("All", "Missed", "Incoming", "Outgoing", "Declined", "Blocked").forEach { name ->
                         val chosen = name == view.filter
-                        Box(Modifier.heightIn(min = 48.dp).clip(CircleShape).background(if (chosen) paint.panel else Color.Transparent)
+                        Box(Modifier.heightIn(min = 48.dp).widthIn(min = 62.dp).clip(CircleShape).background(if (chosen) paint.panel else Color.Transparent)
                             .selectable(chosen, role = Role.RadioButton) { actions.filter(name) }.padding(horizontal = 16.dp), contentAlignment = Alignment.Center) {
                             Words(name, 15, if (chosen) Color.White else paint.soft, FontWeight.SemiBold)
                         }
@@ -983,7 +986,7 @@ private fun Person(view: PersonView, inCall: Boolean, actions: MainActions) {
     Box(Modifier.fillMaxSize()) {
         BoxWithConstraints(Modifier.fillMaxSize()) {
             // Tall enough for a face, and the numbers below still show without scrolling.
-            val height = (maxHeight * .57f).coerceIn(300.dp, 540.dp)
+            val height = (maxHeight * .57f).coerceIn(300.dp, 540.dp) + if (density.fontScale >= 1.5f) 90.dp else 0.dp
             val covered by remember(height) { derivedStateOf { scroll.value > with(density) { (height - above).toPx() } } }
             if (!inCall) ClockOn(if (covered) !paint.dark else view.photo == null && lightGround(view.tint, paint.dark))
             Column(Modifier.fillMaxSize().verticalScroll(scroll).padding(bottom = 28.dp + LocalBelow.current)) {
@@ -1059,8 +1062,9 @@ private fun PersonHeader(view: PersonView, height: Dp, actions: MainActions) {
 @Composable
 private fun PastCall(call: CallBrief) {
     val paint = LocalPaint.current
-    Row(Modifier.fillMaxWidth().heightIn(min = 40.dp).semantics(mergeDescendants = true) {}, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        Words(told(call.kind, call.length), 17, paint.text, FontWeight.Medium, Modifier.weight(1f))
-        Words(call.moment, 16, paint.soft)
+    val what: @Composable (Modifier) -> Unit = { Words(told(call.kind, call.length), 17, paint.text, FontWeight.Medium, it) }
+    if (LocalDensity.current.fontScale >= 1.3f) Column(Modifier.fillMaxWidth().padding(vertical = 6.dp).semantics(mergeDescendants = true) {}) { what(Modifier); Words(call.moment, 16, paint.soft) }
+    else Row(Modifier.fillMaxWidth().heightIn(min = 40.dp).semantics(mergeDescendants = true) {}, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        what(Modifier.weight(1f)); Words(call.moment, 16, paint.soft)
     }
 }

@@ -49,7 +49,8 @@ class CallPresentationTest {
             assertFalse(CallPresentation.systemCallStyle(sdk, ringing = false, fullScreenAllowed = true, foreground = false))
             assertFalse(CallPresentation.systemCallStyle(sdk, ringing = true, fullScreenAllowed = false, foreground = false))
             assertEquals(sdk >= 31, CallPresentation.systemCallStyle(sdk, ringing = true, fullScreenAllowed = true, foreground = false))
-            assertEquals(sdk >= 31, CallPresentation.systemCallStyle(sdk, ringing = false, fullScreenAllowed = false, foreground = true))
+            assertEquals(sdk >= 31, CallPresentation.systemCallStyle(sdk, ringing = true, fullScreenAllowed = false, foreground = true))
+            assertFalse(CallPresentation.systemCallStyle(sdk, ringing = false, fullScreenAllowed = true, foreground = true))
         }
     }
 }

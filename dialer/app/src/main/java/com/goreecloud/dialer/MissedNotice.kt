@@ -81,11 +81,14 @@ internal object MissedNotice {
             setOnClickPendingIntent(R.id.call, back)
             setOnClickPendingIntent(R.id.message, message)
         }
+        val small = RemoteViews(context.packageName, R.layout.notice_missed_small).apply {
+            setImageViewBitmap(R.id.face, face); setTextViewText(R.id.title, missed.title); setTextViewText(R.id.detail, detail)
+        }
         return Notification.Builder(context, CallNotice.MISSED)
             .setSmallIcon(R.drawable.ic_phone).setColor(ground)
-            .setContentTitle(missed.title).setContentText(detail).setLargeIcon(face)
+            .setContentTitle(missed.title).setContentText(detail)
             .setWhen(missed.at).setShowWhen(true)
-            .setStyle(Notification.DecoratedCustomViewStyle()).setCustomBigContentView(large)
+            .setStyle(Notification.DecoratedCustomViewStyle()).setCustomContentView(small).setCustomBigContentView(large).setCustomHeadsUpContentView(large)
             .setCategory(if (Build.VERSION.SDK_INT >= 31) Notification.CATEGORY_MISSED_CALL else Notification.CATEGORY_CALL)
             .setVisibility(Notification.VISIBILITY_PRIVATE)
             .setPublicVersion(Notification.Builder(context, CallNotice.MISSED).setSmallIcon(R.drawable.ic_phone).setContentTitle(if (missed.calls == 1) "Missed call" else "${missed.calls} missed calls").build())

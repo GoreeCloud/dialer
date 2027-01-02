@@ -16,11 +16,11 @@ internal object CallPresentation {
         presentationAllowed && (shownWhenLocked || (unlocked && ringing))
 
     /**
-     * Android 12 and later refuse its own call style, and stop the app, unless the notification belongs to a
-     * foreground service, or the call rings and may open in full screen.
+     * Android 12 and later refuse their own call style, and stop the app, unless the notification belongs to a
+     * foreground service or may open in full screen. Only a call that rings uses it; a running one has Dialer's own buttons.
      */
     fun systemCallStyle(sdk: Int, ringing: Boolean, fullScreenAllowed: Boolean, foreground: Boolean): Boolean =
-        sdk >= 31 && (foreground || (ringing && fullScreenAllowed))
+        sdk >= 31 && ringing && (foreground || fullScreenAllowed)
 
     fun elapsedMillis(now: Long, connectedAt: Long): Long? =
         if (connectedAt <= 0L || connectedAt > now) null

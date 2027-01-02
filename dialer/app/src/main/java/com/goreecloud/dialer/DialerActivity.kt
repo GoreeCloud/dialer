@@ -983,7 +983,7 @@ class DialerActivity : ComponentActivity() {
                 java.time.LocalDate.now(zone) -> "Missed at $time"
                 java.time.LocalDate.now(zone).minusDays(1) -> "Missed yesterday at $time"
                 else -> "Missed ${RecentText.day(day, java.time.LocalDate.now(zone))} at $time"
-            } + numberLabel(key).let { if (it.isBlank()) "" else " · $it" }, large?.image, large?.ground ?: 0xFF1C2628L)
+            }, large?.image, large?.ground ?: 0xFF1C2628L)
     }
 
     /**

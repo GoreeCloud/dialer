@@ -60,7 +60,6 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
@@ -94,9 +93,9 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
+import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import kotlin.math.roundToInt
 
 internal enum class CallPhase { Ringing, Calling, Active, Held, Ending }
 internal enum class SoundKind { Phone, Speaker, Wired, Bluetooth, Other }
@@ -325,7 +324,7 @@ private fun Elapsed(connectedAt: Long, size: Int, color: Color) {
 @Composable
 private fun BoxScope.Ringing(ui: CallUi, view: CallView, ink: CallInk, photo: Boolean, low: Boolean, actions: CallActions) {
     if (view.hidden && !low) BoxWithConstraints(Modifier.fillMaxSize()) {
-        ConnectingPhones(Modifier.align(Alignment.TopCenter).offset(y = maxHeight * .22f).fillMaxWidth().height(maxHeight * .36f).clearAndSetSemantics {}, dots = false)
+        ConnectingPhones(Modifier.align(Alignment.TopCenter).offset(y = maxHeight * .22f).fillMaxWidth().height(maxHeight * .36f).clearAndSetSemantics {})
     }
     val lead = when { !photo -> 0.dp; low -> 40.dp; else -> 130.dp }
     Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().then(if (photo) Modifier.photoShade(ink.back, lead) else Modifier).padding(top = lead)

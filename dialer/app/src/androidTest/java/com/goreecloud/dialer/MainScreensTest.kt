@@ -75,7 +75,7 @@ class MainScreensTest {
         CallDay("Today", listOf(call("a", nora, CallKind.Missed, "4:12 PM", count = 2), call("b", june, CallKind.Incoming, "1:30 PM", "18 min"), call("c", null, CallKind.Declined, "11:05 AM"))),
         CallDay("Yesterday", listOf(call("d", theo, CallKind.Outgoing, "8:47 PM", "4 min"), call("e", mateo, CallKind.Incoming, "6:20 PM", "52 min")))))
     private val large by lazy { instrumentation.context.assets.open("nora.jpg").use { requireNotNull(BitmapFactory.decodeStream(it)) }.asImageBitmap() }
-    private val missed by lazy { MissedLine(call("m", nora, CallKind.Missed, "4:12 PM", count = 2), "Nora called twice", "Missed at 4:12 PM · Mobile", large, 0xFF3A1A22L) }
+    private val missed by lazy { MissedLine(call("m", nora, CallKind.Missed, "4:12 PM", count = 2), "Nora called twice", "Missed at 4:12 PM", large, 0xFF3A1A22L) }
     private val one by lazy { PersonView("Nora Field", nora.tint, "NF", large, true, true, listOf(NumberLine("0", "(312) 555-0142", "Mobile"), NumberLine("1", "(312) 555-0197", "Home")),
         listOf(CallBrief(CallKind.Incoming, "Today, 1:30 PM", "18 min", 1080), CallBrief(CallKind.Outgoing, "Friday, 5:02 PM", "41 min", 2460), CallBrief(CallKind.Missed, "Wednesday, 9:15 AM", null, 0)),
         listOf("Organization" to "Harbor Clinic"), true, 0xFF3A1A22L) }

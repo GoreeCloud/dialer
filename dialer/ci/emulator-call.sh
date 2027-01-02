@@ -134,17 +134,19 @@ sleep 1; shot ringing; colors ringing --photo
 slide_answer
 expect active "Nora Field" "Mute" "End call"
 sleep 2; shot active; colors active --photo
-# Read everything first: with pipefail, a grep that stops early makes a match look like a failure.
-running="$(adb_target shell dumpsys notification --noredact | tr -d '\r' | sed -n "/NotificationRecord.*pkg=$package /,/NotificationRecord.*pkg=/p")"
-if [[ "$running" != *"End call"* && "$running" != *"Hang"* && "$running" != *"hangUpIntent"* ]]; then
-  printf 'The running call has no notification with End call.\n' >&2
-  head -c 3000 <<< "$running" >&2
-  adb_target logcat -d -s Dialer:W | tail -5 >&2
-  exit 1
-fi
-printf 'The running call has a notification with End call\n'
-[[ "$running" == *"Mute"* ]] || { printf 'The running call has no Mute button.\n' >&2; exit 1; }
-adb_target shell cmd statusbar expand-notifications; sleep 2; shot running; adb_target shell cmd statusbar collapse; sleep 2
+# The running call stays in the notifications, with buttons that reach the call.
+running="$(notices)"
+[[ "$running" == *"FOREGROUND_SERVICE"* && "$running" == *"Nora Field"* ]] || { printf 'The running call has no lasting notification.\n' >&2; head -c 3000 <<< "$running" >&2; adb_target logcat -d -s Dialer:W | tail -5 >&2; exit 1; }
+[[ "$running" != *"$number"* ]] || { printf 'The running call shows the number.\n' >&2; exit 1; }
+adb_target shell cmd statusbar expand-notifications; sleep 2
+expect shade "Nora Field" "Mute" "Speaker" "End call"
+shot running; colors running
+tap Mute
+expect muted "Unmute"
+sleep 1; shot running-muted
+tap Unmute
+adb_target shell cmd statusbar collapse; sleep 2
+printf 'The running call has a notification, and Mute works there\n'
 expect running "End call" "Keypad"
 tap "Keypad"
 expect keypad "Hide keypad"

@@ -138,10 +138,12 @@ class PhoneInCallService : InCallService() {
             locked && !look.showWhenLocked -> CallNotice.TEAL
             else -> CallNotice.GRAPHITE
         }
+        val buttons = !ringing && look.callButtons && call.state == Call.STATE_ACTIVE
         val notice = CallNotice(ringing, face?.name,
-            if (ringing) CallPresentation.from(face?.label).ifBlank { "Answer or decline" } else "Tap for call controls",
+            when { ringing -> CallPresentation.from(face?.label).ifBlank { "Answer or decline" }; call.state == Call.STATE_HOLDING -> "On hold"; call.state == Call.STATE_ACTIVE -> "On a call"; else -> "Calling…" },
             face?.photo?.let { MissedNotice.round(it, null, PersonTint.Unknown, (72 * resources.displayMetrics.density).toInt()) }, ground,
-            if (call.state == Call.STATE_ACTIVE) call.details?.connectTimeMillis ?: 0 else 0, extras(call, token, ringing, look), CallNotice.openCall(this),
+            if (call.state == Call.STATE_ACTIVE) call.details?.connectTimeMillis ?: 0 else 0, if (ringing) extras(call, token, look) else emptyList(),
+            muted().takeIf { buttons }, speaker().takeIf { buttons }, CallNotice.tell(this, CallActionReceiver.MUTE, 14, token), CallNotice.tell(this, CallActionReceiver.SPEAKER, 15, token), CallNotice.openCall(this),
             CallNotice.tell(this, CallActionReceiver.DECLINE, 11, token), CallNotice.tell(this, CallActionReceiver.ANSWER, 12, token), CallNotice.tell(this, CallActionReceiver.END, 13, token))
         // Android 14+ user/system may deny full-screen access; the ordinary notification stays.
         val fullScreen = Build.VERSION.SDK_INT < 34 || notifications.canUseFullScreenIntent()
@@ -158,16 +160,12 @@ class PhoneInCallService : InCallService() {
         }
     }
 
-    private fun extras(call: Call, token: String, ringing: Boolean, look: CallLook): List<Notification.Action> {
-        if (!ringing) return if (!look.callButtons || call.state != Call.STATE_ACTIVE) emptyList() else buildList {
-            add(CallNotice.action(this@PhoneInCallService, if (muted()) R.drawable.call_mic_off else R.drawable.call_mic, if (muted()) "Unmute" else "Mute", CallNotice.tell(this@PhoneInCallService, CallActionReceiver.MUTE, 14, token)))
-            speaker()?.let { on -> add(CallNotice.action(this@PhoneInCallService, R.drawable.call_volume, if (on) "Speaker off" else "Speaker", CallNotice.tell(this@PhoneInCallService, CallActionReceiver.SPEAKER, 15, token))) }
-        }
+    private fun extras(call: Call, token: String, look: CallLook): List<Notification.Action> {
         return when (look.extraButton) {
             ExtraButton.None -> emptyList()
-            ExtraButton.Silence -> listOf(CallNotice.action(this, R.drawable.ui_bell_off, "Silence", CallNotice.tell(this, CallActionReceiver.SILENCE, 16, token)))
+            ExtraButton.Silence -> listOf(CallNotice.words("Silence", CallNotice.tell(this, CallActionReceiver.SILENCE, 16, token)))
             ExtraButton.Message -> if (call.details?.handlePresentation != TelecomManager.PRESENTATION_ALLOWED || call.details?.handle?.schemeSpecificPart.isNullOrBlank()) emptyList()
-                else listOf(CallNotice.action(this, R.drawable.ui_message, "Message", PendingIntent.getActivity(this, 17, Intent(this, CallMessageActivity::class.java)
+                else listOf(CallNotice.words("Message", PendingIntent.getActivity(this, 17, Intent(this, CallMessageActivity::class.java)
                     .setData(Uri.parse("goreecloud-dialer://call-action/$token/17")).putExtra(CallActionReceiver.EXTRA_CALL_TOKEN, token)
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)))
         }

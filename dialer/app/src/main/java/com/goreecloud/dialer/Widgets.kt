@@ -285,6 +285,7 @@ internal object WidgetArt {
     fun beside(photo: Bitmap): Int = runCatching {
         val soft = if (photo.config == Bitmap.Config.HARDWARE) photo.copy(Bitmap.Config.ARGB_8888, false) else photo
         val tiny = Bitmap.createScaledBitmap(soft, 12, 12, true)
-        IntArray(144).also { tiny.getPixels(it, 0, 12, 0, 0, 12, 12) }.let(PhotoGround::of)
+        // Beside the face, in the middle of the photo: that is where the color continues.
+        IntArray(24).also { around -> for (row in 0 until 6) { tiny.getPixels(around, row * 4, 2, 0, 4 + row, 2, 1); tiny.getPixels(around, row * 4 + 2, 2, 10, 4 + row, 2, 1) } }.let(PhotoGround::of)
     }.getOrDefault(PhotoGround.of(intArrayOf())).toInt()
 }
