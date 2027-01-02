@@ -31,11 +31,11 @@ internal class CallNotice(val ringing: Boolean, val name: String?, val detail: S
 
     /**
      * [foreground] says that a service of the phone app shows this notification. Only then does Android color it completely, and
-     * give a running call the style of a call. [covered] is set when the call screen opens by itself, so no banner is needed.
+     * give a running call the style of a call. [covered] is set when the call screen is open, so no banner is needed.
      */
     fun build(context: Context, foreground: Boolean, fullScreen: Boolean, covered: Boolean): Notification {
         val title = name ?: if (ringing) "Incoming phone call" else "Phone call"
-        val builder = Notification.Builder(context, if (covered) OPENED else CALLS)
+        val builder = Notification.Builder(context, if (covered || !ringing) OPENED else CALLS)
             .setSmallIcon(R.drawable.ic_phone)
             .setColor(ground).setColorized(true)
             .setContentTitle(title)
@@ -45,7 +45,7 @@ internal class CallNotice(val ringing: Boolean, val name: String?, val detail: S
             .setOngoing(true)
             .setContentIntent(open)
             .setPublicVersion(Notification.Builder(context, CALLS).setSmallIcon(R.drawable.ic_phone).setContentTitle("Phone call").setVisibility(Notification.VISIBILITY_PUBLIC).build())
-        if (!ringing && connectedAt > 0) builder.setWhen(connectedAt).setShowWhen(true).setUsesChronometer(true)
+        if (!ringing && foreground) builder.setShowWhen(false) else if (!ringing && connectedAt > 0) builder.setWhen(connectedAt).setShowWhen(true).setUsesChronometer(true)
         thumb?.let { builder.setLargeIcon(it) }
         if (Build.VERSION.SDK_INT >= 31) builder.setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE)
         if (Build.VERSION.SDK_INT >= 31 && CallPresentation.systemCallStyle(Build.VERSION.SDK_INT, ringing, fullScreen, foreground)) {
@@ -115,8 +115,9 @@ internal class CallNotice(val ringing: Boolean, val name: String?, val detail: S
                 lockscreenVisibility = Notification.VISIBILITY_PRIVATE
                 setSound(null, null) // Telecom/system owns call ringing.
             })
-            manager.createNotificationChannel(NotificationChannel(OPENED, "Calls already on the screen", NotificationManager.IMPORTANCE_LOW).apply {
-                description = "Used when a call fills the screen by itself"
+            manager.createNotificationChannel(NotificationChannel(OPENED, "Calls in progress", NotificationManager.IMPORTANCE_DEFAULT).apply {
+                description = "A running call, and a call that already fills the screen. Never a banner or a sound"
+                setSound(null, null); enableVibration(false)
                 lockscreenVisibility = Notification.VISIBILITY_PRIVATE
             })
             manager.createNotificationChannel(NotificationChannel(MISSED, "Missed calls", NotificationManager.IMPORTANCE_DEFAULT).apply {

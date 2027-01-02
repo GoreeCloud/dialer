@@ -140,6 +140,7 @@ sleep 2; shot active; colors active --photo
 # The running call stays in the notifications, with buttons that reach the call.
 running="$(notices)"
 [[ "$running" == *"FOREGROUND_SERVICE"* && "$running" == *"Nora Field"* ]] || { printf 'The running call has no lasting notification.\n' >&2; head -c 3000 <<< "$running" >&2; adb_target logcat -d -s Dialer:W | tail -5 >&2; exit 1; }
+[[ "$running" == *"calls_opened"* ]] || { printf 'The running call can cover the call screen with a banner.\n' >&2; exit 1; }
 [[ "$running" != *"$number"* ]] || { printf 'The running call shows the number.\n' >&2; exit 1; }
 adb_target shell cmd statusbar expand-notifications; sleep 2
 expect shade "Nora Field" "Mute" "Speaker" "End call"
