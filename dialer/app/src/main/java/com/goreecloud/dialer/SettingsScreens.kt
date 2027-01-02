@@ -326,7 +326,7 @@ private fun Look(view: LookView, actions: MainActions) {
 private fun Preview(theme: AppTheme, on: Boolean) {
     val paint = LocalPaint.current
     val shape = RoundedCornerShape(20.dp)
-    Canvas(Modifier.fillMaxWidth().height(206.dp).border(if (on) 3.dp else 1.dp, if (on) paint.brand else paint.barLine, shape).clip(shape)) {
+    Canvas(Modifier.fillMaxWidth().height(206.dp).border(if (on) 3.dp else 1.dp, if (on) paint.brand else paint.line, shape).clip(shape)) {
         if (theme != AppTheme.Dark) small(LightPaint)
         if (theme == AppTheme.Dark) small(DarkPaint)
         if (theme == AppTheme.Phone) clipPath(Path().apply { moveTo(size.width, 0f); lineTo(size.width, size.height); lineTo(0f, size.height); close() }) { small(DarkPaint) }
