@@ -80,6 +80,26 @@ ensure_rendered_keypad() {
   exit 1
 }
 
+# The very first opening shows the setup guide. After that, mark it and the tips as seen, as they are for everybody else.
+if ! adb_target shell run-as com.goreecloud.dialer ls shared_prefs/first_use.xml 2>/dev/null | grep -q first_use; then
+  launch
+  guide=""
+  for _ in {1..12}; do
+    adb_target shell uiautomator dump /sdcard/window.xml >/dev/null 2>&1 || true
+    guide="$(adb_target shell cat /sdcard/window.xml 2>/dev/null || true)"
+    [[ "$guide" == *"Hello."* ]] && break
+    coords="$(printf '%s' "$guide" | python3 "$repo_root/dialer/ci/dismiss-launcher-anr.py" || true)"
+    if [[ "$coords" =~ ^[0-9]+[[:space:]][0-9]+$ ]]; then read -r cx cy <<< "$coords"; adb_target shell input tap "$cx" "$cy" >/dev/null 2>&1 || true; fi
+    sleep 2
+  done
+  [[ "$guide" == *"Hello."* ]] || { printf 'The setup guide did not open on first use.\n' >&2; exit 1; }
+  sleep 1
+  adb_target exec-out screencap -p > "$screens/real-setup-android-$api.png"
+  adb_target shell am force-stop com.goreecloud.dialer
+fi
+printf '%s\n' '<?xml version="1.0" encoding="utf-8" standalone="yes" ?>' '<map><boolean name="setup_done" value="true" /><boolean name="tips_done" value="true" /></map>' |
+  adb_target shell "run-as com.goreecloud.dialer sh -c 'mkdir -p shared_prefs && cat > shared_prefs/first_use.xml'"
+
 # Base visual evidence.
 launch
 ensure_rendered_keypad
@@ -108,10 +128,10 @@ if (( api >= 29 )); then
 fi
 
 # The call screen and the main screens in every state, with invented people. Gradle removes the test app and its
-# pictures after its own run, so this repeats these two test classes and keeps the pictures.
+# pictures after its own run, so this repeats these three test classes and keeps the pictures.
 if (( api >= 29 )); then adb_target shell cmd uimode night no >/dev/null; fi
 adb_target install -r "$repo_root/dialer/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk"
-states="$(adb_target shell am instrument -w -e class com.goreecloud.dialer.CallScreenTest,com.goreecloud.dialer.MainScreensTest \
+states="$(adb_target shell am instrument -w -e class com.goreecloud.dialer.CallScreenTest,com.goreecloud.dialer.MainScreensTest,com.goreecloud.dialer.WidgetsTest \
   com.goreecloud.dialer.test/androidx.test.runner.AndroidJUnitRunner)"
 printf '%s\n' "$states"
 grep -q '^OK (' <<< "$states"

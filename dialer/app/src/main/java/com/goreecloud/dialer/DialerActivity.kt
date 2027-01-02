@@ -6,6 +6,7 @@ import androidx.activity.OnBackPressedCallback
 import androidx.activity.enableEdgeToEdge
 import android.app.AlertDialog
 import android.app.role.RoleManager
+import android.content.Context
 import android.content.Intent
 import android.content.ContentUris
 import android.content.pm.PackageManager
@@ -44,6 +45,7 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.core.view.WindowCompat
 import com.goreecloud.ui.material3.GoreeCloudExpressiveTheme
 import com.goreecloud.ui.material3.GoreeAccent
+import com.goreecloud.ui.material3.GoreeScreenshotMode
 
 /**
  * Native Android UI with a persistent floating bottom dock.
@@ -84,6 +86,10 @@ class DialerActivity : ComponentActivity() {
     private var recentFilter = "All"
     private var openDtmfOnNextRender = false
     private val callLook by lazy { CallLook(applicationContext) }
+    private val firstUse by lazy { FirstUse(applicationContext) }
+    private val screenshots get() = (application as DialerApp).screenshots
+    /** The open step of the setup guide, or null when it is done or was not needed. */
+    private var setup: SetupStep? = null
     /** One call screen for the life of a call; new call states only change what it shows. */
     private val callUi = CallUi()
     private var callHost: ComposeView? = null
@@ -178,6 +184,17 @@ class DialerActivity : ComponentActivity() {
             if (presentation == CallLog.Calls.PRESENTATION_ALLOWED) number else ""
     }
 
+    /** Always light or always dark, when that was chosen under Look. */
+    override fun attachBaseContext(base: Context) {
+        super.attachBaseContext(base)
+        val night = when (CallLook(base).theme) {
+            AppTheme.Phone -> return
+            AppTheme.Light -> android.content.res.Configuration.UI_MODE_NIGHT_NO
+            AppTheme.Dark -> android.content.res.Configuration.UI_MODE_NIGHT_YES
+        }
+        applyOverrideConfiguration(android.content.res.Configuration().apply { uiMode = night })
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
@@ -188,7 +205,7 @@ class DialerActivity : ComponentActivity() {
                 .takeIf { it in listOf("keypad", "recents", "contacts", "settings", "call") }
                 ?: "keypad"
             settingsReturn = savedInstanceState.getString("settings_return", "keypad").takeIf { it in TABS } ?: "keypad"
-            settingsSection = savedInstanceState.getString("settings_section", "").takeIf { it in listOf("calls", "speed", "screening", "privacy", "radicale") } ?: ""
+            settingsSection = savedInstanceState.getString("settings_section", "").takeIf { it in SETTINGS_PAGES } ?: ""
             radicaleReturnScreen = savedInstanceState.getString("radicale_return", "settings").takeIf { it == "contacts" } ?: "settings"
             enteredNumber = savedInstanceState.getString(STATE_DRAFT, "")
             recentSearch = savedInstanceState.getString(STATE_RECENT_SEARCH, "")
@@ -196,9 +213,16 @@ class DialerActivity : ComponentActivity() {
             contactFilter = savedInstanceState.getString(STATE_CONTACT_SEARCH, "")
             recentsSearching = recentSearch.isNotEmpty()
             if (screen == "call" && CallSession.foreground() == null) screen = "keypad"
+            setup = savedInstanceState.getString("setup_step")?.let { saved -> SetupStep.entries.firstOrNull { it.name == saved } }
+            mainUi.tip = savedInstanceState.getInt("tip", 0)
             // Incoming Telecom intents still take precedence over a saved tab.
             if (intent?.getBooleanExtra(EXTRA_CALL_SCREEN, false) == true) readIntent(intent)
-        } else readIntent(intent)
+        } else {
+            readIntent(intent)
+            // Android starts an app with this action when its icon was tapped.
+            val opened = intent?.action == Intent.ACTION_MAIN || intent?.action == null
+            if (SetupPlan.wanted(firstUse.setupDone, !opened || screen == "call", isDefaultPhone(), allowed(Manifest.permission.READ_CONTACTS))) setup = SetupStep.Hello
+        }
         root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(color(R.color.canvas))
@@ -237,6 +261,11 @@ class DialerActivity : ComponentActivity() {
                 } else if (screen == "call" && CallSession.foreground()?.state.let { it != null && it != Call.STATE_RINGING }) {
                     // The call goes on; the keypad offers the way back to it.
                     screen = "keypad"; render()
+                } else if (setup != null && screen in MAIN_SCREENS) {
+                    val before = setupSteps().let { steps -> steps.getOrNull(steps.indexOf(setup) - 1) }
+                    if (before != null) { setup = before; render() } else leaveApp()
+                } else if (mainUi.tip > 0 && screen == "keypad") {
+                    endTips()
                 } else if (screen == "person") {
                     leavePerson()
                 } else if (screen == "contacts" && pickingSlot != null) {
@@ -246,14 +275,16 @@ class DialerActivity : ComponentActivity() {
                 } else if (screen == "settings" && settingsSection == "radicale") {
                     leaveRadicaleSettings()
                 } else if (screen == "settings" && settingsSection.isNotEmpty()) {
-                    settingsSection = ""
+                    // The answers belong to Help and support, every other page to the list of settings.
+                    settingsSection = if (settingsSection == "questions") "help" else ""
                     render()
                 } else if (screen == "settings") {
                     screen = settingsReturn; render()
-                } else {
-                    isEnabled = false
-                    try { onBackPressedDispatcher.onBackPressed() } finally { isEnabled = true }
-                }
+                } else leaveApp()
+            }
+            private fun leaveApp() {
+                isEnabled = false
+                try { onBackPressedDispatcher.onBackPressed() } finally { isEnabled = true }
             }
         })
         render()
@@ -266,6 +297,8 @@ class DialerActivity : ComponentActivity() {
         outState.putString(STATE_SCREEN, if (screen == "person") personReturn else screen)
         outState.putString("settings_return", settingsReturn)
         outState.putString("settings_section", settingsSection)
+        outState.putString("setup_step", setup?.name)
+        outState.putInt("tip", mainUi.tip)
         outState.putString("radicale_return", radicaleReturnScreen)
         outState.putString(STATE_DRAFT, enteredNumber)
         outState.putString(STATE_RECENT_SEARCH, recentSearch)
@@ -285,6 +318,10 @@ class DialerActivity : ComponentActivity() {
         if (intent?.getBooleanExtra(EXTRA_CALL_SCREEN, false) == true && CallSession.foreground() != null) {
             screen = "call"
             openDtmfOnNextRender = intent.getBooleanExtra(EXTRA_DTMF, false)
+        } else if (intent?.getStringExtra(EXTRA_TAB) in TABS) {
+            // A widget opens a page. It names one of the three, and nothing else is taken from it.
+            screen = intent?.getStringExtra(EXTRA_TAB) ?: "keypad"
+            settingsSection = ""
         } else {
             // ACTION_DIAL is exported; a caller can supply URI fragments,
             // controls, or an overlong input. Never put unvalidated external
@@ -293,6 +330,9 @@ class DialerActivity : ComponentActivity() {
                 intent?.action, intent?.data?.scheme, intent?.data?.schemeSpecificPart,
             )
             if (externalNumber != null) {
+                // Somebody who wants to dial a number does not have to finish the guide first.
+                setup = null
+                mainUi.tip = 0
                 enteredNumber = externalNumber
                 screen = "keypad"
             }
@@ -326,6 +366,7 @@ class DialerActivity : ComponentActivity() {
     override fun onPause() {
         resumedForSync = false
         syncHandler.removeCallbacks(syncTick)
+        updateWidgets()
         super.onPause()
     }
 
@@ -571,7 +612,7 @@ class DialerActivity : ComponentActivity() {
         val held = if (!ringing && (other != null || merge || swapGroup)) {
             val otherName = other?.let { heldName(it) }
             HeldRow(otherName ?: if (other == null) "Other call" else "Second call", PersonTint.of(otherName), otherName?.let(::initials),
-                merge, resumeOther || swapGroup)
+                merge, resumeOther || swapGroup, other?.let(CallSession::token)?.let(CallerFaces::face)?.image)
         } else null
         return CallView(
             phase = when (call.state) {
@@ -668,7 +709,7 @@ class DialerActivity : ComponentActivity() {
         val audio = service.callAudioState ?: return emptyList()
         return listOf(
             Triple(CallAudioState.ROUTE_EARPIECE, SoundKind.Phone, "Phone" to "Held to your ear"),
-            Triple(CallAudioState.ROUTE_SPEAKER, SoundKind.Speaker, "Speaker" to ""),
+            Triple(CallAudioState.ROUTE_SPEAKER, SoundKind.Speaker, "Speaker" to "Everyone near you hears it"),
             Triple(CallAudioState.ROUTE_WIRED_HEADSET, SoundKind.Wired, "Headphones" to "Wired"),
             Triple(CallAudioState.ROUTE_BLUETOOTH, SoundKind.Bluetooth, "Bluetooth" to "")
         ).filter { (route, _, _) -> (audio.supportedRouteMask and route) != 0 }
@@ -682,7 +723,7 @@ class DialerActivity : ComponentActivity() {
             val given = endpoint.endpointName.toString().ifBlank { "Other device" }
             val (kind, title, detail) = when (endpoint.endpointType) {
                 android.telecom.CallEndpoint.TYPE_EARPIECE -> Triple(SoundKind.Phone, "Phone", "Held to your ear")
-                android.telecom.CallEndpoint.TYPE_SPEAKER -> Triple(SoundKind.Speaker, "Speaker", "")
+                android.telecom.CallEndpoint.TYPE_SPEAKER -> Triple(SoundKind.Speaker, "Speaker", "Everyone near you hears it")
                 android.telecom.CallEndpoint.TYPE_WIRED_HEADSET -> Triple(SoundKind.Wired, "Headphones", "Wired")
                 android.telecom.CallEndpoint.TYPE_BLUETOOTH -> Triple(SoundKind.Bluetooth, given, "Bluetooth")
                 else -> Triple(SoundKind.Other, given, "")
@@ -740,6 +781,7 @@ class DialerActivity : ComponentActivity() {
     // The four main screens. The activity decides what they show; MainScreens.kt only draws it.
 
     private fun showMain() {
+        if (setup == null && mainUi.tip == 0 && screen == "keypad" && !firstUse.tipsDone && enteredNumber.isEmpty() && CallSession.foreground() == null) mainUi.tip = 1
         mainUi.view = mainView()
         if (mainHost?.parent === root) return
         root.removeAllViews()
@@ -761,12 +803,20 @@ class DialerActivity : ComponentActivity() {
 
     private fun mainView(): MainView {
         val ongoing = CallSession.foreground() != null
+        setup?.let { step ->
+            if (ongoing) return@let
+            return MainView("setup", setup = SetupView(step, setupSteps(), isDefaultPhone(), accessView().lines.filter { it.id != "sim" }))
+        }
         return when (screen) {
             "recents" -> MainView(screen, callGoingOn = ongoing, recents = recentsView())
             "contacts" -> MainView(screen, callGoingOn = ongoing, people = peopleView())
             "person" -> MainView(screen, callGoingOn = ongoing, person = selectedPerson?.let(::personView))
             "settings" -> when (settingsSection) {
-                "calls" -> MainView(screen, settingsSection, ongoing, look = callLook)
+                "look" -> MainView(screen, settingsSection, ongoing, look = LookView(callLook.theme, callLook.fullPhoto, callLook.showWhenLocked, callLook.widgetNames))
+                "screenshots" -> MainView(screen, settingsSection, ongoing, screenshots = screenshots.choices.let {
+                    ScreenshotsView(it.app, it.secrets != GoreeScreenshotMode.Block, !it.hideFromRecents, screenshots.canHideFromRecents) })
+                "help" -> MainView(screen, settingsSection, ongoing, help = HelpView(version()))
+                "questions" -> MainView(screen, settingsSection, ongoing)
                 "speed" -> MainView(screen, settingsSection, ongoing, speed = SpeedDialPolicy.slots.map { SpeedLine(it, speedPerson(it)) })
                 "screening" -> MainView(screen, settingsSection, ongoing, quiet = quietView())
                 "privacy" -> MainView(screen, settingsSection, ongoing, access = accessView())
@@ -928,11 +978,7 @@ class DialerActivity : ComponentActivity() {
         return small.takeIf { it.image != null }
     }
 
-    private fun ground(photo: android.graphics.Bitmap): Long = runCatching {
-        val soft = if (Build.VERSION.SDK_INT >= 26 && photo.config == android.graphics.Bitmap.Config.HARDWARE) photo.copy(android.graphics.Bitmap.Config.ARGB_8888, false) else photo
-        val tiny = android.graphics.Bitmap.createScaledBitmap(soft, 12, 12, true)
-        IntArray(144).also { tiny.getPixels(it, 0, 12, 0, 0, 12, 12) }.let(PhotoGround::of)
-    }.getOrDefault(PhotoGround.of(intArrayOf()))
+    private fun ground(photo: android.graphics.Bitmap): Long = WidgetArt.beside(photo).toLong() and 0xFFFFFFFFL
 
     private fun kind(type: Int): CallKind = when (type) {
         CallLog.Calls.MISSED_TYPE -> CallKind.Missed
@@ -978,18 +1024,50 @@ class DialerActivity : ComponentActivity() {
         val held = screeningHeld() && screening.enabled()
         val phone = allowed(Manifest.permission.READ_CONTACTS)
         return SettingsView(isDefaultPhone(), supportsPhoneRole(), phoneRoleDeclined, callLook.fullPhoto,
-            if (slots == 0) "Nobody yet" else people(slots), if (held) numbers(screening.numbers().size) + " do not ring" else "Off",
+            speedDialNames(slots), if (held) numbers(screening.numbers().size) + " do not ring" else "Off",
             when { remoteContacts.isNotEmpty() && phone -> "Family book and this phone"; remoteContacts.isNotEmpty() -> "Family book"
                 phone -> "This phone"; else -> "Nothing connected" },
-            runCatching { packageManager.getPackageInfo(packageName, 0).versionName }.getOrNull().orEmpty())
+            callLook.theme.spoken, when (screenshots.choices.app) { GoreeScreenshotMode.Always -> "Allowed"; GoreeScreenshotMode.UntilLeaving -> "Allowed until you leave"; GoreeScreenshotMode.Block -> "Blocked" })
+    }
+
+    private fun version(): String = runCatching { packageManager.getPackageInfo(packageName, 0).versionName }.getOrNull().orEmpty()
+
+    /** "June on 2, Theo on 5" while that fits, a count otherwise. */
+    private fun speedDialNames(slots: Int): String = when (slots) {
+        0 -> "Nobody yet"
+        1, 2 -> SpeedDialPolicy.slots.mapNotNull { slot -> speedPerson(slot)?.let { it.name.substringBefore(' ').take(14) + " on $slot" } }.joinToString(", ")
+        else -> people(slots)
+    }
+
+    /** Two choices and a guide that is shown once. Calls never wait for either. */
+    private fun setupSteps() = SetupPlan.steps(supportsPhoneRole())
+
+    private fun endTips() { mainUi.tip = 0; firstUse.tipsDone = true; render() }
+
+    /** The widgets show what the pages here show. Written only while one is on the home screen. */
+    private fun updateWidgets() {
+        Widgets.refreshMissed(this)
+        if (!Widgets.showsPeople(this) || contactsLoading || remoteLoading || contactBookFilter != null) return
+        val stars = entries().filter { it.favorite && it.numbers.isNotEmpty() }.take(WidgetPeople.MOST)
+        // Nothing was read yet, or it failed: keep what the widget has.
+        if (stars.isEmpty() && (contactsFailed || (contacts == null && allowed(Manifest.permission.READ_CONTACTS)))) return
+        val app = applicationContext
+        Widgets.refreshPeople(this, stars.map { entry ->
+            val key = callerKey(entry.numbers.first())
+            val small = entry.photo ?: key?.let { combinedPhotoIndex[it] }
+            val book = key?.let { sharpPhotoIndex[it] }
+            // Reading the sharp photo takes a moment, so it happens away from the screen.
+            ({ WidgetPerson(entry.name, entry.numbers.first(), entry.numbers.size > 1, listOfNotNull(book?.let { CallerPhotos.decode(app, it.bytes, it.mime) },
+                if (entry.localId == null) null else runCatching { CallerFaces.find(app, entry.numbers.first()) }.getOrNull()?.photo, small).maxByOrNull { it.width.toLong() * it.height }) })
+        })
     }
 
     private fun accessView() = AccessView(buildList {
         add(AccessLine("contacts", R.drawable.ui_contacts, "Contacts", "To show who is calling", allowed(Manifest.permission.READ_CONTACTS)))
-        add(AccessLine("calls", R.drawable.ui_clock, "Call history", "To fill Recents", allowed(Manifest.permission.READ_CALL_LOG)))
-        if (Build.VERSION.SDK_INT >= 33) add(AccessLine("notifications", R.drawable.call_phone_incoming, "Notifications", "To answer from anywhere",
+        add(AccessLine("calls", R.drawable.ui_clock, "Call history", "To fill Calls", allowed(Manifest.permission.READ_CALL_LOG)))
+        if (Build.VERSION.SDK_INT >= 33) add(AccessLine("notifications", R.drawable.call_phone_fill, "Notifications", "To answer from anywhere",
             allowed(Manifest.permission.POST_NOTIFICATIONS)))
-        add(AccessLine("sim", R.drawable.ui_card_sim, "SIM details", "Only to pick a SIM or voicemail. Not your own number", missingSimPermissions().isEmpty()))
+        add(AccessLine("sim", R.drawable.ui_card_sim, "SIM details", "Only to pick a SIM or voicemail", missingSimPermissions().isEmpty()))
     }, favorites.all().size)
 
     private fun screeningHeld(): Boolean = Build.VERSION.SDK_INT >= 29 &&
@@ -997,19 +1075,32 @@ class DialerActivity : ComponentActivity() {
 
     private fun quietView(): QuietView {
         val possible = Build.VERSION.SDK_INT >= 29 && getSystemService(RoleManager::class.java)?.isRoleAvailable(RoleManager.ROLE_CALL_SCREENING) == true
-        return QuietView(possible, screeningHeld() && screening.enabled(), screening.numbers().sorted().map { it to localCallerName(it).orEmpty() },
+        return QuietView(possible, screeningHeld() && screening.enabled(), screening.numbers().sorted().map { QuietLine(it, written(it), localCallerName(it).orEmpty(), lately(it)) },
             screening.allowed().size, screeningHeld() && screening.enabled() && screening.rejectEnabled(), screening.rejected().size)
+    }
+
+    /** When a quiet number called last. Empty while Dialer may not read the call history. */
+    private fun lately(number: String): String {
+        if (!allowed(Manifest.permission.READ_CALL_LOG)) return ""
+        val key = callerKey(number) ?: return ""
+        val calls = queryRecentCalls().filter { callerKey(it.visibleNumber()) == key && it.whenMs <= System.currentTimeMillis() }
+        val last = calls.firstOrNull() ?: return if (recentsLoading) "" else "No recent calls"
+        val zone = java.time.ZoneId.systemDefault()
+        val today = java.time.LocalDate.now(zone)
+        val week = calls.count { java.time.Instant.ofEpochMilli(it.whenMs).atZone(zone).toLocalDate() > today.minusDays(7) }
+        val day = RecentText.day(java.time.Instant.ofEpochMilli(last.whenMs).atZone(zone).toLocalDate(), today)
+        return if (week > 1) "$week calls this week" else kind(last.type).label + " " + (if (day == "Today" || day == "Yesterday") day.lowercase(java.util.Locale.ROOT) else "on $day")
     }
 
     private fun sourceView(): SourceView {
         val phone = if (allowed(Manifest.permission.READ_CONTACTS)) queryContacts() else emptyList()
         val twins = discoveredBooks.groupingBy { it.name }.eachCount()
         return SourceView(remoteClient != null, remoteVault.exists(), remoteLoading,
-            remoteClient?.serverOrigin?.removePrefix("https://").orEmpty(), remoteContacts.mapNotNull { it.remote }.distinct().size, remoteStatus,
+            remoteClient?.serverOrigin?.removePrefix("https://").orEmpty(), remoteContacts.mapNotNull { it.remote }.distinct().size, remoteStatus.takeUnless { it == "Connected" }.orEmpty(),
             if (lastRadicaleSuccess > 0L) "Updated " + moment(lastRadicaleSuccess) else "Not read yet", syncPrefs.getBoolean("enabled", false),
             rememberedLogin != null && remoteVault.exists(), allowed(Manifest.permission.READ_CONTACTS), phone.distinctBy { it.id }.size,
             discoveredBooks.map { book -> BookLine(book.id, if ((twins[book.name] ?: 0) > 1) book.name + " · " + book.id.trimEnd('/').substringAfterLast('/') else book.name,
-                syncBooks?.contains(book.id) ?: true) })
+                syncBooks?.contains(book.id) ?: true, remoteContacts.mapNotNull { it.remote }.distinct().count { it.bookId == book.id }) })
     }
 
     private fun chooseNumber(entry: Entry, what: String, use: (String) -> Unit) {
@@ -1141,7 +1232,37 @@ class DialerActivity : ComponentActivity() {
                 if (selectedPerson?.remote != null) "Open the copy on this phone" else "Open in Contacts")) { _, _ -> viewContact(local) }
                 .setNegativeButton("Cancel", null).show()
         }
-        override fun fullPhoto(on: Boolean) { callLook.fullPhoto = on; lookChanged(); render() }
+        override fun fullPhoto(on: Boolean) { callLook.fullPhoto = on; redrawCall(); render() }
+        private fun redrawCall() { if (CallSession.foreground() != null) CallSession.changed() }
+        override fun showWhenLocked(on: Boolean) { callLook.showWhenLocked = on; redrawCall(); render() }
+        override fun widgetNames(on: Boolean) {
+            callLook.widgetNames = on
+            Widgets.refreshPeople(this@DialerActivity, null); Widgets.refreshMissed(this@DialerActivity)
+            render()
+        }
+        override fun theme(theme: AppTheme) { if (callLook.theme != theme) { callLook.theme = theme; recreate() } }
+        override fun screenshots(mode: GoreeScreenshotMode) {
+            val signIn = screenshots.choices.secrets != GoreeScreenshotMode.Block
+            screenshots.choose(mode)
+            // The sign-in window follows what was chosen for the rest, or stays blocked.
+            screenshots.chooseForSecrets(if (signIn) mode else GoreeScreenshotMode.Block)
+            render()
+        }
+        override fun signInScreenshots(on: Boolean) { screenshots.chooseForSecrets(if (on) screenshots.choices.app else GoreeScreenshotMode.Block); render() }
+        override fun pictureInRecents(on: Boolean) { screenshots.hideFromRecents(!on); render() }
+        override fun showTips() { settingsSection = ""; screen = "keypad"; enteredNumber = ""; mainUi.tip = 1; render() }
+        override fun nextTip() { if (mainUi.tip == 1) { mainUi.tip = 2; render() } else endTips() }
+        override fun setupNext() {
+            val steps = setupSteps()
+            setup = steps.getOrNull(steps.indexOf(setup) + 1)
+            if (setup == null) { firstUse.setupDone = true; screen = "keypad" }
+            render()
+        }
+        override fun open(what: String) {
+            val page = when (what) { "guide" -> GUIDE; "security" -> SECURITY; else -> return }
+            try { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(page)).addCategory(Intent.CATEGORY_BROWSABLE)) }
+            catch (_: android.content.ActivityNotFoundException) { showError("No browser is installed. The page is $page") }
+        }
         override fun saveTyped() { createContact(enteredNumber.takeIf { typed -> typed.any(Char::isDigit) }) }
         override fun page(id: String) {
             if (screen in TABS) settingsReturn = screen
@@ -1218,14 +1339,16 @@ class DialerActivity : ComponentActivity() {
         override fun typeNumberForSpeedDial() { val slot = pickingSlot ?: return; leavePicking(); showSpeedDialEditor(slot) }
         override fun phoneApp() { requestPhoneRole() }
         override fun appInfo() { openAppInfo() }
-        override fun lookChanged() { if (CallSession.foreground() != null) CallSession.changed() }
         override fun clearFavorites() = confirm("Clear favorites?", "Only Dialer forgets them. Your contacts stay as they are.", "Clear") { favorites.clear() }
         override fun clearEverything() = confirm("Clear everything Dialer saved?",
             "Favorites, speed dial, quiet callers, the family book on this phone and these settings. Your contacts, call history and SIM stay as they are.", "Clear") {
             favorites.clear()
             screening.clear()
             speedDial.clear()
+            val dressed = callLook.theme != AppTheme.Phone
             callLook.clear()
+            Widgets.refreshPeople(this@DialerActivity, emptyList())
+            if (dressed) recreate()
             disconnectRadicale()
             enteredNumber = ""
             contactFilter = ""
@@ -1415,8 +1538,8 @@ class DialerActivity : ComponentActivity() {
                     refreshRadicale()
                 }
             }.setNegativeButton("Cancel", null).create().apply {
-                window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
-                setOnDismissListener { password.text.clear() }
+                val guard = screenshots.protectSecret(window)
+                setOnDismissListener { password.text.clear(); guard.close() }
             }.show()
     }
 
@@ -1968,6 +2091,7 @@ class DialerActivity : ComponentActivity() {
         super.onActivityResult(requestCode, resultCode, data)
         if (requestCode == 301) {
             phoneRoleDeclined = !isDefaultPhone()
+            if (setup == SetupStep.PhoneApp && isDefaultPhone()) mainActions.setupNext()
             if (::root.isInitialized) render()
         } else if (requestCode == 302) {
             if (quietPending && screeningHeld()) screening.setEnabled(true)
@@ -2129,6 +2253,12 @@ class DialerActivity : ComponentActivity() {
     companion object {
         private val TABS = setOf("keypad", "recents", "contacts")
         private val MAIN_SCREENS = TABS + setOf("person", "settings")
+        private val SETTINGS_PAGES = setOf("speed", "screening", "privacy", "radicale", "look", "screenshots", "help", "questions")
+        private const val GUIDE = "https://github.com/GoreeCloud/dialer#readme"
+        /** The private form of GoreeCloud Support. */
+        private const val SECURITY = "https://github.com/GoreeCloud/support/security/advisories/new"
+        /** Which of the three pages a widget opens. */
+        const val EXTRA_TAB = "com.goreecloud.dialer.extra.TAB"
         private const val STATE_SCREEN = "goreecloud.dialer.state.SCREEN"
         private const val STATE_DRAFT = "goreecloud.dialer.state.DRAFT"
         private const val STATE_RECENT_SEARCH = "goreecloud.dialer.state.RECENT_SEARCH"

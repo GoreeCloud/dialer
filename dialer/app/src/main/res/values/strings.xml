@@ -1,4 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Dialer</string>
+    <string name="widget_people_name">Call someone</string>
+    <string name="widget_people_about">Your favorites, one tap away from a call</string>
+    <string name="widget_missed_name">Missed calls</string>
+    <string name="widget_missed_about">Who called while you were busy, and a button to call back</string>
+    <string name="widget_call_back">Call back</string>
 </resources>
