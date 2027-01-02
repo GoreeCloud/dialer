@@ -143,6 +143,10 @@ The main screens and the call screens are new, after the drawings the founder ap
 - **Photos:** a sharp photo is read once, away from the screen, and kept in memory for at most three people. It is dropped when the app reads its lists again.
 - **Unchanged:** calling, emergency routing, storage and network use. No new permission. From the phone's contacts, Dialer now also reads what kind of number it is, such as Home or Mobile.
 
+### 0.6.1-dev questions and answers
+
+After the drawing the founder approved on January 1, 2027. Settings, Help and support, answers seven common questions. One answer is open at a time, and most have a button to the page where it can be solved. It works offline and reads nothing. No new permission.
+
 ### 0.6.0-dev setup guide, tips, widgets and the remaining screens
 
 After the drawings the founder approved on December 27, 2026.
@@ -153,5 +157,5 @@ After the drawings the founder approved on December 27, 2026.
 - **Look:** like the phone, always light or always dark. **Screenshots:** allow, allow until leaving, or block. The window for signing in starts blocked and has its own choice. This uses the shared setting of GoreeCloud UI.
 - **During a call:** the other call stands at the very top with Merge and Swap, the keypad of a call stands at the bottom and shows its tones large, and a phone that hides the caller shows the two phones of the icon.
 - **Two animations of its own:** three dots travel between the phones while a call connects, and a phone dozes while there are no calls yet. Both stand still when Android's animations are off, and stop when they are not on screen.
-- **Not in it yet:** the AI page, which waits for the next GoreeCloud UI release; questions and answers, reporting a bug, and GoreeCloud Labs, which are not drawn or not approved yet.
+- **Not in it yet:** the AI page, which waits for the next GoreeCloud UI release; reporting a bug, which waits until GoreeCloud Support takes reports, and GoreeCloud Labs.
 - **Unchanged:** emergency routing and network use. No new permission.

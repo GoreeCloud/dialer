@@ -66,6 +66,7 @@ internal fun Settings(view: MainView, actions: MainActions) {
         "look" -> view.look?.let { Page("Look", null, scroll, view.callGoingOn, actions) { Look(it, actions) } }
         "screenshots" -> view.screenshots?.let { Page("Screenshots", "Dialer shows who you talk to. You decide whether its screens can be captured.", scroll, view.callGoingOn, actions) { Screenshots(it, actions) } }
         "help" -> view.help?.let { Page("Help and support", null, scroll, view.callGoingOn, actions) { Help(it, actions) } }
+        "questions" -> Page("Questions and answers", null, scroll, view.callGoingOn, actions) { QuestionsAndAnswers(actions) }
     }
 }
 
@@ -191,7 +192,7 @@ private fun SettingRows(view: SettingsView, actions: MainActions) {
     SettingRow(R.drawable.ui_eye, "What Dialer can see", "Contacts, call history, notifications", onClick = { actions.page("privacy") })
     SettingRow(R.drawable.ui_look, "Look", view.look, onClick = { actions.page("look") })
     SettingRow(R.drawable.ui_picture, "Screenshots", view.screenshots, onClick = { actions.page("screenshots") })
-    SettingRow(R.drawable.ui_help, "Help and support", "Tips, the guide, security problems", line = false, onClick = { actions.page("help") })
+    SettingRow(R.drawable.ui_help, "Help and support", "Tips, answers, security problems", line = false, onClick = { actions.page("help") })
 }
 
 @Composable
@@ -380,6 +381,7 @@ private fun Help(view: HelpView, actions: MainActions) {
     val out: @Composable () -> Unit = { Icon(painterResource(R.drawable.ui_external), "Opens in your browser", Modifier.size(19.dp), tint = paint.soft) }
     Section("Help")
     SettingRow(R.drawable.ui_spark, "Show the tips again", "Two short tips, on the keypad", onClick = actions::showTips)
+    SettingRow(R.drawable.ui_help, "Questions and answers", "Calls do not ring, names are missing", onClick = { actions.page("questions") })
     SettingRow(R.drawable.ui_book, "How Dialer works", "Opens the guide in your browser", line = false, onClick = { actions.open("guide") }, right = out)
     Section("Something is wrong", 20.dp)
     SettingRow(R.drawable.ui_shield, "Report a security problem", "Private, to GoreeCloud Support. Needs a GitHub account", line = false, onClick = { actions.open("security") }, right = out)

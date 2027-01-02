@@ -275,7 +275,8 @@ class DialerActivity : ComponentActivity() {
                 } else if (screen == "settings" && settingsSection == "radicale") {
                     leaveRadicaleSettings()
                 } else if (screen == "settings" && settingsSection.isNotEmpty()) {
-                    settingsSection = ""
+                    // The answers belong to Help and support, every other page to the list of settings.
+                    settingsSection = if (settingsSection == "questions") "help" else ""
                     render()
                 } else if (screen == "settings") {
                     screen = settingsReturn; render()
@@ -815,6 +816,7 @@ class DialerActivity : ComponentActivity() {
                 "screenshots" -> MainView(screen, settingsSection, ongoing, screenshots = screenshots.choices.let {
                     ScreenshotsView(it.app, it.secrets != GoreeScreenshotMode.Block, !it.hideFromRecents, screenshots.canHideFromRecents) })
                 "help" -> MainView(screen, settingsSection, ongoing, help = HelpView(version()))
+                "questions" -> MainView(screen, settingsSection, ongoing)
                 "speed" -> MainView(screen, settingsSection, ongoing, speed = SpeedDialPolicy.slots.map { SpeedLine(it, speedPerson(it)) })
                 "screening" -> MainView(screen, settingsSection, ongoing, quiet = quietView())
                 "privacy" -> MainView(screen, settingsSection, ongoing, access = accessView())
@@ -2251,7 +2253,7 @@ class DialerActivity : ComponentActivity() {
     companion object {
         private val TABS = setOf("keypad", "recents", "contacts")
         private val MAIN_SCREENS = TABS + setOf("person", "settings")
-        private val SETTINGS_PAGES = setOf("speed", "screening", "privacy", "radicale", "look", "screenshots", "help")
+        private val SETTINGS_PAGES = setOf("speed", "screening", "privacy", "radicale", "look", "screenshots", "help", "questions")
         private const val GUIDE = "https://github.com/GoreeCloud/dialer#readme"
         /** The private form of GoreeCloud Support. */
         private const val SECURITY = "https://github.com/GoreeCloud/support/security/advisories/new"

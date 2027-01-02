@@ -287,9 +287,26 @@ class MainScreensTest {
     }
     @Test fun helpPage() = show("settings-help", MainView("settings", "help", help = HelpView("0.0.0"))) {
         rule.onNodeWithText("Show the tips again").performClick(); did("showTips")
+        rule.onNodeWithText("Questions and answers").performClick(); did("page:questions")
         rule.onNodeWithText("How Dialer works").performClick(); did("open:guide")
         rule.onNodeWithText("Report a security problem").performScrollTo().performClick(); did("open:security")
     }
+
+    private val answers = MainView("settings", "questions")
+    @Test fun questionsPage() = show("settings-questions", answers) {
+        rule.onNodeWithText("Check my settings").performClick(); did("page:")
+        // One answer is open at a time, and each can be closed again.
+        rule.onNodeWithText("Names are missing").performClick()
+        rule.onNodeWithText("Check my settings").assertDoesNotExist()
+        rule.onNodeWithText("What Dialer can see").performClick(); did("page:privacy")
+        rule.onNodeWithText("Names are missing").performClick()
+        rule.onNodeWithText("What Dialer can see").assertDoesNotExist()
+        for (question in Questions) rule.onNodeWithText(question.title).performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText("How do I use another phone app?").performClick()
+        rule.onNodeWithText("Open Settings").performScrollTo().performClick(); did("page:")
+    }
+    @Test fun questionsPageInDark() = show("settings-questions-dark", answers, dark = true)
+    @Test fun questionsPageWithLargeText() = show("settings-questions-large-text", answers, scale = 2f) { rule.onNodeWithText("Check my settings").performScrollTo().assertIsDisplayed() }
 
     private val may = listOf(AccessLine("contacts", R.drawable.ui_contacts, "Contacts", "To show who is calling", true),
         AccessLine("calls", R.drawable.ui_clock, "Call history", "To fill Calls", false), AccessLine("notifications", R.drawable.call_phone_fill, "Notifications", "To answer from anywhere", false))
