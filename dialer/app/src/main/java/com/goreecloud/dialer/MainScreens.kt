@@ -2,7 +2,6 @@ package com.goreecloud.dialer
 
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -43,7 +42,6 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -82,6 +80,8 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.InterceptPlatformTextInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -110,28 +110,28 @@ import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.launch
 
 /** The colors of the drawings approved on December 27, 2026. Every text pair keeps at least 4.5 to 1. */
-private class Paint(val dark: Boolean, val back: Color, val tonal: Color, val text: Color, val soft: Color, val line: Color,
+internal class Paint(val dark: Boolean, val back: Color, val tonal: Color, val text: Color, val soft: Color, val line: Color,
     val brand: Color, val onBrand: Color, val chosen: Color, val onChosen: Color, val yes: Color, val no: Color,
     val panel: Color, val key: Color, val bar: Color, val barLine: Color)
 
-private val LightPaint = Paint(false, Color(0xFFF5F9F9), Color(0xFFE6EFF0), Color(0xFF0C2024), Color(0xFF4C6266), Color(0xFFDBE6E7),
+internal val LightPaint = Paint(false, Color(0xFFF5F9F9), Color(0xFFE6EFF0), Color(0xFF0C2024), Color(0xFF4C6266), Color(0xFFDBE6E7),
     Color(0xFF00697A), Color.White, Color(0xFFCFEFF3), Color(0xFF064D58), Color(0xFF166B4B), Color(0xFFB3261E),
     Color(0xFF064D58), Color(0xFF0A5C69), Color.White, Color(0xFFD5E1E2))
-private val DarkPaint = Paint(true, Color(0xFF081214), Color(0xFF13262A), Color(0xFFE9F5F6), Color(0xFF9BB2B6), Color(0xFF1B2B2E),
+internal val DarkPaint = Paint(true, Color(0xFF081214), Color(0xFF13262A), Color(0xFFE9F5F6), Color(0xFF9BB2B6), Color(0xFF1B2B2E),
     Color(0xFF8BE7F1), Color(0xFF003A42), Color(0xFF0F4C57), Color(0xFFD7FAFF), Color(0xFF95E0BB), Color(0xFFFF9C93),
     Color(0xFF0C2B31), Color(0xFF123B43), Color(0xFF14262A), Color(0xFF284045))
-private val LocalPaint = staticCompositionLocalOf { LightPaint }
+internal val LocalPaint = staticCompositionLocalOf { LightPaint }
 
 // On the teal panel and over photos the colors are the same in light and dark.
-private val CallGreen = Color(0xFF17854F)
+internal val CallGreen = Color(0xFF17854F)
 private val OnPanelSoft = Color(0xFFB5E3E9)
-private val Glass = Color(0xFF062026).copy(alpha = .6f)
-private val Night = Color(0xFF04141A)
+internal val Glass = Color(0xFF062026).copy(alpha = .6f)
+internal val Night = Color(0xFF04141A)
 
 /** The part of the screen that Android's own navigation covers. Lists scroll behind it, so nothing ends in a hard line. */
-private val LocalBelow = staticCompositionLocalOf { 0.dp }
+internal val LocalBelow = staticCompositionLocalOf { 0.dp }
 /** The part that the clock and battery cover. Pictures at the top go behind it, words never do. */
-private val LocalAbove = staticCompositionLocalOf { 0.dp }
+internal val LocalAbove = staticCompositionLocalOf { 0.dp }
 private val barSpace: Dp
     @Composable get() = 100.dp + LocalBelow.current
 
@@ -139,7 +139,7 @@ private val barSpace: Dp
 private val LocalClock = staticCompositionLocalOf<(Boolean) -> Unit> { {} }
 
 @Composable
-private fun ClockOn(light: Boolean) {
+internal fun ClockOn(light: Boolean) {
     val tell = LocalClock.current
     LaunchedEffect(light) { tell(light) }
 }
@@ -151,6 +151,11 @@ internal fun MainScreen(ui: MainUi, actions: MainActions, darkIcons: (Boolean) -
     val paint = if (isSystemInDarkTheme()) DarkPaint else LightPaint
     val density = LocalDensity.current
     val above = with(density) { ui.above.toDp() }
+    val setup = view.setup
+    if (setup != null) {
+        CompositionLocalProvider(LocalPaint provides paint, LocalAbove provides above, LocalBelow provides with(density) { ui.below.toDp() }) { SetupScreen(setup, actions, darkIcons) }
+        return
+    }
     CompositionLocalProvider(LocalPaint provides paint, LocalBelow provides with(density) { ui.below.toDp() }, LocalClock provides darkIcons) {
         Box(Modifier.fillMaxSize().background(paint.back).testTag("main-screen")) {
             Column(Modifier.fillMaxSize()) {
@@ -169,6 +174,7 @@ internal fun MainScreen(ui: MainUi, actions: MainActions, darkIcons: (Boolean) -
             }
             val main = view.tab in listOf("recents", "keypad", "contacts") && view.people?.pickingFor == null
             if (main && !WindowInsets.isImeVisible) Bar(view.tab, actions, Modifier.align(Alignment.BottomCenter).padding(bottom = LocalBelow.current))
+            if (view.tab == "keypad" && ui.tip in 1..2) Tip(ui.tip, view.keypad?.speed?.get(2)?.name?.substringBefore(' '), if (ui.tip == 1) ui.keyAt else ui.numberAt, actions)
         }
     }
 }
@@ -212,11 +218,11 @@ private fun Bar(tab: String, actions: MainActions, modifier: Modifier) {
 // Small parts
 
 @Composable
-private fun Words(text: String, size: Int, color: Color, weight: FontWeight = FontWeight.Normal, modifier: Modifier = Modifier,
+internal fun Words(text: String, size: Int, color: Color, weight: FontWeight = FontWeight.Normal, modifier: Modifier = Modifier,
     lines: Int = 1, align: TextAlign? = null) = Words(AnnotatedString(text), size, color, weight, modifier, lines, align)
 
 @Composable
-private fun Words(text: AnnotatedString, size: Int, color: Color, weight: FontWeight = FontWeight.Normal, modifier: Modifier = Modifier,
+internal fun Words(text: AnnotatedString, size: Int, color: Color, weight: FontWeight = FontWeight.Normal, modifier: Modifier = Modifier,
     lines: Int = 1, align: TextAlign? = null) {
     Text(text, modifier, color = color, fontSize = size.sp, lineHeight = (size * 1.3f).sp, fontWeight = weight, maxLines = lines,
         overflow = TextOverflow.Ellipsis, textAlign = align,
@@ -224,25 +230,25 @@ private fun Words(text: AnnotatedString, size: Int, color: Color, weight: FontWe
 }
 
 @Composable
-private fun Big(text: String, size: Int, color: Color, modifier: Modifier = Modifier, lines: Int = 2) {
+internal fun Big(text: String, size: Int, color: Color, modifier: Modifier = Modifier, lines: Int = 2) {
     Text(text, modifier.semantics { heading() }, color = color, fontSize = size.sp, lineHeight = (size * 1.04f).sp, fontWeight = FontWeight.Bold,
         letterSpacing = (-0.04).em, maxLines = lines, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.displayLarge)
 }
 
 @Composable
-private fun Heading(text: String, modifier: Modifier = Modifier) = Big(text, 34, LocalPaint.current.text, modifier, 3)
+internal fun Heading(text: String, modifier: Modifier = Modifier) = Big(text, 34, LocalPaint.current.text, modifier, 3)
 
 @Composable
-private fun Section(text: String, top: Dp = 18.dp) {
+internal fun Section(text: String, top: Dp = 18.dp) {
     Words(text, 14, LocalPaint.current.text, FontWeight.Bold, Modifier.padding(top = top, bottom = 2.dp).semantics { heading() })
 }
 
 @Composable
-private fun Line() = HorizontalDivider(color = LocalPaint.current.line)
+internal fun Line() = HorizontalDivider(color = LocalPaint.current.line)
 
 /** An icon to press. With [back] it stands on its own rounded square. */
 @Composable
-private fun RoundIcon(@DrawableRes icon: Int, label: String, tint: Color = LocalPaint.current.text, back: Color = Color.Transparent, onClick: () -> Unit) {
+internal fun RoundIcon(@DrawableRes icon: Int, label: String, tint: Color = LocalPaint.current.text, back: Color = Color.Transparent, onClick: () -> Unit) {
     Box(Modifier.size(48.dp).clip(RoundedCornerShape(17.dp)).background(back).clickable(role = Role.Button, onClick = onClick)
         .semantics { contentDescription = label }, contentAlignment = Alignment.Center) { Icon(painterResource(icon), null, Modifier.size(23.dp), tint = tint) }
 }
@@ -252,7 +258,7 @@ private fun SettingsIcon(actions: MainActions, tint: Color = LocalPaint.current.
     RoundIcon(R.drawable.ui_settings, "Settings", tint, back) { actions.page("") }
 
 @Composable
-private fun Avatar(initials: String?, tint: PersonTint, photo: ImageBitmap?, size: Dp) {
+internal fun Avatar(initials: String?, tint: PersonTint, photo: ImageBitmap?, size: Dp) {
     val shape = RoundedCornerShape(size * .34f)
     if (photo != null) Image(photo, null, Modifier.size(size).clip(shape), contentScale = ContentScale.Crop)
     else Box(Modifier.size(size).background(Color(tint.light), shape), contentAlignment = Alignment.Center) {
@@ -316,7 +322,7 @@ private fun SearchField(text: String, hint: String, onText: (String) -> Unit, fo
 }
 
 @Composable
-private fun Filled(text: String, soft: Boolean = false, @DrawableRes icon: Int? = null, onClick: () -> Unit) {
+internal fun Filled(text: String, soft: Boolean = false, @DrawableRes icon: Int? = null, onClick: () -> Unit) {
     val paint = LocalPaint.current
     Row(Modifier.heightIn(min = 56.dp).clip(RoundedCornerShape(21.dp)).background(if (soft) paint.tonal else paint.brand)
         .clickable(role = Role.Button, onClick = onClick).padding(horizontal = 26.dp), verticalAlignment = Alignment.CenterVertically,
@@ -327,7 +333,7 @@ private fun Filled(text: String, soft: Boolean = false, @DrawableRes icon: Int? 
 }
 
 @Composable
-private fun Quiet(text: String, color: Color = LocalPaint.current.brand, @DrawableRes icon: Int? = null, onClick: () -> Unit) {
+internal fun Quiet(text: String, color: Color = LocalPaint.current.brand, @DrawableRes icon: Int? = null, onClick: () -> Unit) {
     Row(Modifier.heightIn(min = 52.dp).clip(RoundedCornerShape(16.dp)).clickable(role = Role.Button, onClick = onClick).padding(horizontal = 4.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         if (icon != null) Icon(painterResource(icon), null, Modifier.size(20.dp), tint = color)
@@ -336,7 +342,7 @@ private fun Quiet(text: String, color: Color = LocalPaint.current.brand, @Drawab
 }
 
 @Composable
-private fun EmptyPage(title: String, text: String, art: @Composable () -> Unit, more: @Composable ColumnScope.() -> Unit = {}) {
+internal fun EmptyPage(title: String, text: String, art: @Composable () -> Unit, more: @Composable ColumnScope.() -> Unit = {}) {
     val paint = LocalPaint.current
     Column(Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 72.dp, bottom = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         art()
@@ -349,14 +355,14 @@ private fun EmptyPage(title: String, text: String, art: @Composable () -> Unit, 
 
 /** The app icon in its own shape. The launcher artwork keeps its drawing in the middle 72 of 108 units. */
 @Composable
-private fun AppIconArt(size: Dp = 156.dp) {
+internal fun AppIconArt(size: Dp = 156.dp) {
     Box(Modifier.size(size).clip(RoundedCornerShape(size * .235f)).background(Color(0xFF00697A)), contentAlignment = Alignment.Center) {
         Image(painterResource(R.drawable.dialer_launcher_foreground), null, Modifier.requiredSize(size * 1.5f), contentScale = ContentScale.FillBounds)
     }
 }
 
 @Composable
-private fun IconArt(@DrawableRes icon: Int) {
+internal fun IconArt(@DrawableRes icon: Int) {
     val paint = LocalPaint.current
     Box(Modifier.size(128.dp).background(paint.chosen, RoundedCornerShape(44.dp)), contentAlignment = Alignment.Center) {
         Icon(painterResource(icon), null, Modifier.size(56.dp), tint = paint.onChosen)
@@ -396,15 +402,15 @@ private fun LengthBar(seconds: Long) {
 }
 
 /** Large areas in a person's color match the call screen: light by day, deep by night, and gray for nobody known. */
-private fun groundOf(tint: PersonTint, dark: Boolean): Color =
+internal fun groundOf(tint: PersonTint, dark: Boolean): Color =
     if (tint == PersonTint.Unknown) Color(0xFF2B3436) else Color(if (dark) tint.dark else tint.light)
-private fun onGround(tint: PersonTint, dark: Boolean): Color =
+internal fun onGround(tint: PersonTint, dark: Boolean): Color =
     if (tint == PersonTint.Unknown || dark) Color(0xFFF4F4F4) else Color(tint.ink)
 private fun lightGround(tint: PersonTint, dark: Boolean) = !dark && tint != PersonTint.Unknown
 
 /** A person without a photo: the first letter, very large, in the person's color. Nobody known: the gray figure of the call screen. */
 @Composable
-private fun LetterArt(initials: String?, tint: PersonTint, modifier: Modifier) {
+internal fun LetterArt(initials: String?, tint: PersonTint, modifier: Modifier) {
     val dark = LocalPaint.current.dark
     BoxWithConstraints(modifier.background(groundOf(tint, dark)).clipToBounds(), contentAlignment = Alignment.CenterEnd) {
         val letter = onGround(tint, dark).copy(alpha = .12f)
@@ -468,7 +474,7 @@ private fun Panel(view: KeypadView, ui: MainUi, actions: MainActions, key: Dp, s
                 Row(Modifier.fillMaxWidth().height(key), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
                     row.forEach { (digit, letters) ->
                         val slot = digit.toInt10()?.takeIf { it in 2..9 }
-                        Key(digit, letters, slot?.let { view.speed[it] }, key < 54.dp, Modifier.weight(1f), {
+                        Key(digit, letters, slot?.let { view.speed[it] }, key < 54.dp, Modifier.weight(1f).then(if (slot == 2) Modifier.onGloballyPositioned { ui.keyAt = it.boundsInRoot() } else Modifier), {
                             ui.type(digit); actions.typed()
                         }, when {
                             digit == "0" -> ({ ui.type("+"); actions.typed() })
@@ -542,7 +548,7 @@ private fun Number(ui: MainUi, actions: MainActions) {
     val paint = LocalPaint.current
     val typed = ui.draft.text
     Row(Modifier.fillMaxWidth().height(60.dp), verticalAlignment = Alignment.CenterVertically) {
-        BoxWithConstraints(Modifier.weight(1f).padding(end = 10.dp), contentAlignment = Alignment.CenterStart) {
+        BoxWithConstraints(Modifier.weight(1f).padding(end = 10.dp).onGloballyPositioned { ui.numberAt = it.boundsInRoot().inflate(6f) }, contentAlignment = Alignment.CenterStart) {
             val scale = LocalDensity.current.fontScale
             val size = (maxWidth.value / scale / (typed.length.coerceAtLeast(1) * .62f)).coerceIn(18f, 50f / scale.coerceAtLeast(1f))
             if (typed.isEmpty()) Text("Name or number", color = paint.soft, fontSize = (30 / scale.coerceAtLeast(1f)).sp, fontWeight = FontWeight.Bold,
@@ -667,7 +673,7 @@ private fun Calls(view: RecentsView, inCall: Boolean, actions: MainActions) {
             if (!view.any) {
                 item {
                     if (view.loading) Words("Loading…", 16, paint.soft, modifier = Modifier.padding(20.dp))
-                    else EmptyPage("No calls yet", "Calls you make and get show up here.", { IconArt(R.drawable.ui_clock) }) {
+                    else EmptyPage("Quiet in here", "Calls you make and get show up here.", { SleepingPhone(Modifier.size(156.dp).clearAndSetSemantics {}) }) {
                         Filled("Open keypad", soft = true, icon = R.drawable.call_keypad) { actions.tab("keypad") }
                     }
                 }
@@ -1026,228 +1032,5 @@ private fun PastCall(call: CallBrief) {
         Words(call.moment, 15, paint.text, FontWeight.Medium, Modifier.weight(1f, fill = false))
         if (answered && LocalDensity.current.fontScale < 1.3f) LengthBar(call.seconds)
         Words(if (answered) call.length.orEmpty() else call.kind.label, 15, ink, if (missed) FontWeight.SemiBold else FontWeight.Normal)
-    }
-}
-
-// Settings
-
-@Composable
-private fun Settings(view: MainView, actions: MainActions) {
-    val paint = LocalPaint.current
-    val scroll = rememberScrollState()
-    if (view.page.isEmpty()) {
-        view.settings?.let { SettingsList(it, scroll, view.callGoingOn, actions) }
-        return
-    }
-    ClockOn(!paint.dark)
-    Column(Modifier.fillMaxSize().verticalScroll(scroll).padding(start = 20.dp, end = 20.dp, top = LocalAbove.current + 4.dp, bottom = 24.dp + LocalBelow.current)) {
-        Box(Modifier.offset(x = (-12).dp)) { RoundIcon(R.drawable.call_arrow_left, "Back", onClick = actions::back) }
-        when (view.page) {
-            "calls" -> view.look?.let { CallLookPage(it, actions::lookChanged) }
-            "speed" -> view.speed?.let { SpeedDial(it, actions) }
-            "screening" -> view.quiet?.let { QuietCallers(it, actions) }
-            "privacy" -> view.access?.let { Access(it, actions) }
-            "radicale" -> view.source?.let { Source(it, actions) }
-        }
-    }
-    if (scroll.value > 0) Box(Modifier.fillMaxWidth().height(LocalAbove.current).background(paint.back.copy(alpha = .94f)))
-}
-
-@Composable
-private fun SettingRow(@DrawableRes icon: Int, title: String, detail: String, line: Boolean = true, color: Color? = null,
-    onClick: (() -> Unit)?, right: @Composable () -> Unit = {
-        Icon(painterResource(R.drawable.ui_chevron_right), null, Modifier.size(20.dp), tint = LocalPaint.current.soft)
-    }) {
-    val paint = LocalPaint.current
-    Row(Modifier.fillMaxWidth().heightIn(min = 64.dp).then(if (onClick != null) Modifier.clip(RoundedCornerShape(16.dp)).clickable(role = Role.Button, onClick = onClick) else Modifier)
-        .semantics(mergeDescendants = true) {}.padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-        Icon(painterResource(icon), null, Modifier.size(24.dp), tint = color ?: paint.brand)
-        Column(Modifier.weight(1f)) {
-            Words(title, 16, color ?: paint.text, FontWeight.SemiBold, lines = 2)
-            if (detail.isNotBlank()) Words(detail, 14, paint.soft, modifier = Modifier.padding(top = 2.dp), lines = 3)
-        }
-        right()
-    }
-    if (line) Line()
-}
-
-@Composable
-private fun SwitchRow(title: String, detail: String, on: Boolean, enabled: Boolean = true, line: Boolean = true, @DrawableRes icon: Int? = null, change: (Boolean) -> Unit) {
-    val paint = LocalPaint.current
-    Row(Modifier.fillMaxWidth().heightIn(min = 70.dp).toggleable(on, enabled = enabled, role = Role.Switch, onValueChange = change).padding(vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-        if (icon != null) Icon(painterResource(icon), null, Modifier.size(24.dp), tint = paint.brand)
-        Column(Modifier.weight(1f)) {
-            Words(title, 16, paint.text, FontWeight.SemiBold, lines = 2)
-            if (detail.isNotBlank()) Words(detail, 14, paint.soft, modifier = Modifier.padding(top = 2.dp), lines = 4)
-        }
-        Box(Modifier.width(58.dp).height(34.dp).background(if (on) paint.brand else paint.soft, RoundedCornerShape(17.dp)).padding(4.dp),
-            contentAlignment = if (on) Alignment.CenterEnd else Alignment.CenterStart) {
-            Spacer(Modifier.size(26.dp).background(if (on) paint.onBrand else paint.back, CircleShape))
-        }
-    }
-    if (line) Line()
-}
-
-@Composable
-private fun SettingsList(view: SettingsView, scroll: ScrollState, inCall: Boolean, actions: MainActions) {
-    val paint = LocalPaint.current
-    val above = LocalAbove.current
-    val covered = scroll.value > with(LocalDensity.current) { 130.dp.toPx() }
-    if (!inCall) ClockOn(covered && !paint.dark)
-    Column(Modifier.fillMaxSize().verticalScroll(scroll).padding(bottom = 24.dp + LocalBelow.current)) {
-        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(bottomStart = 34.dp, bottomEnd = 34.dp)).background(paint.panel)
-            .padding(start = 20.dp, end = 20.dp, top = above + 4.dp, bottom = 18.dp)) {
-            Row(Modifier.offset(x = (-12).dp), verticalAlignment = Alignment.CenterVertically) {
-                RoundIcon(R.drawable.call_arrow_left, "Back", Color.White, onClick = actions::back)
-                Big("Settings", 28, Color.White, Modifier.padding(start = 4.dp), 1)
-            }
-            Row(Modifier.fillMaxWidth().padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(15.dp)) {
-                AppIconArt(64.dp)
-                Column(Modifier.weight(1f)) {
-                    Words(when { view.phoneApp -> "Your phone app"; view.phoneAppPossible -> "Not your phone app yet"; else -> "Calls are not possible here" },
-                        18, Color.White, FontWeight.Bold, lines = 2)
-                    Words(when { view.phoneApp -> "Calls ring and open here"; view.phoneAppPossible -> "Calls open in another app"; else -> "This device offers no phone app" },
-                        14, Color(0xFFC6EBF0), lines = 2)
-                }
-                if (view.phoneAppPossible) Box(Modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(16.dp)).background(Color.White.copy(alpha = .14f))
-                    .clickable(role = Role.Button, onClick = actions::phoneApp).padding(horizontal = 16.dp), contentAlignment = Alignment.Center) {
-                    Words(if (view.phoneApp) "Change" else "Set up", 15, Color.White, FontWeight.SemiBold)
-                }
-            }
-        }
-        Column(Modifier.padding(horizontal = 20.dp)) { SettingRows(view, actions) }
-    }
-    if (covered) Box(Modifier.fillMaxWidth().height(above).background(paint.back.copy(alpha = .94f)))
-}
-
-@Composable
-private fun SettingRows(view: SettingsView, actions: MainActions) {
-    val paint = LocalPaint.current
-    if (view.declined && !view.phoneApp) {
-        Words("Android did not make Dialer your phone app. If it showed a warning, open the app info and read what it says there.", 14, paint.soft,
-            modifier = Modifier.padding(top = 10.dp), lines = 6)
-        Quiet("Open app info", onClick = actions::appInfo)
-    }
-    Section("Calls")
-    SettingRow(R.drawable.ui_grip, "Speed dial", view.speedDial, onClick = { actions.page("speed") })
-    SettingRow(R.drawable.ui_voicemail, "Voicemail", "From your carrier", onClick = actions::voicemail)
-    SettingRow(R.drawable.ui_bell_off, "Quiet callers", view.quiet, onClick = { actions.page("screening") })
-    SwitchRow("Full-screen photos", "Fill the screen when someone calls", view.fullPhoto, icon = R.drawable.ui_user, change = actions::fullPhoto)
-    SettingRow(R.drawable.call_phone_incoming, "When someone calls", "How it looks, and what a locked phone shows", line = false, onClick = { actions.page("calls") })
-    Section("People")
-    SettingRow(R.drawable.ui_contacts, "Contacts", view.source, line = false, onClick = { actions.page("radicale") })
-    Section("Privacy")
-    SettingRow(R.drawable.ui_eye, "What Dialer can see", "Contacts, call history, notifications", line = false, onClick = { actions.page("privacy") })
-    Words("Dialer ${view.version}. Android itself handles emergency calls.", 14, paint.soft, modifier = Modifier.padding(top = 22.dp), lines = 3)
-}
-
-@Composable
-private fun Access(view: AccessView, actions: MainActions) {
-    val paint = LocalPaint.current
-    Heading("What Dialer can see", Modifier.padding(top = 6.dp, bottom = 10.dp))
-    view.lines.forEachIndexed { index, line ->
-        SettingRow(line.icon, line.title, line.detail, index < view.lines.lastIndex, onClick = { if (line.allowed) actions.appInfo() else actions.allow(line.id) }) {
-            Words(if (line.allowed) "Allowed" else "Allow", 15, if (line.allowed) paint.yes else paint.brand, FontWeight.SemiBold)
-        }
-    }
-    Section("Never", 24.dp)
-    listOf("Records your calls", "Tracks you or shows ads", "Uploads your contacts").forEach {
-        Row(Modifier.heightIn(min = 34.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Icon(painterResource(R.drawable.ui_close), null, Modifier.size(18.dp), tint = paint.soft)
-            Words(it, 16, paint.text, FontWeight.Medium, lines = 2)
-        }
-    }
-    Section("Saved on this phone", 24.dp)
-    if (view.favorites > 0) SettingRow(R.drawable.ui_star, "Clear favorites", people(view.favorites), onClick = actions::clearFavorites)
-    SettingRow(R.drawable.ui_trash, "Clear everything Dialer saved", "Contacts and call history stay", line = false, color = paint.no, onClick = actions::clearEverything) {}
-}
-
-internal fun people(count: Int): String = if (count == 1) "1 person" else "$count people"
-internal fun numbers(count: Int): String = if (count == 1) "1 number" else "$count numbers"
-
-@Composable
-private fun SpeedDial(lines: List<SpeedLine>, actions: MainActions) {
-    val paint = LocalPaint.current
-    Heading("Speed dial", Modifier.padding(top = 6.dp))
-    Words("Hold a key to bring up its number. It never calls by itself.", 16, paint.soft, modifier = Modifier.padding(top = 6.dp, bottom = 12.dp), lines = 3)
-    lines.forEachIndexed { index, line ->
-        Row(Modifier.fillMaxWidth().heightIn(min = 68.dp).clip(RoundedCornerShape(16.dp)).clickable(role = Role.Button) { actions.speedSlot(line.slot) }
-            .semantics(mergeDescendants = true) {}, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-            Words(line.slot.toString(), 27, paint.text, FontWeight.SemiBold, Modifier.width(34.dp))
-            if (line.person == null) {
-                Icon(painterResource(R.drawable.ui_plus), null, Modifier.size(19.dp), tint = paint.brand)
-                Words("Choose someone", 16, paint.brand, FontWeight.SemiBold)
-            } else {
-                Avatar(line.person.initials, line.person.tint, line.person.photo, 42.dp)
-                Column(Modifier.weight(1f)) {
-                    Words(line.person.name, 17, paint.text, FontWeight.SemiBold)
-                    if (line.person.detail.isNotBlank()) Words(line.person.detail, 14, paint.soft)
-                }
-                Icon(painterResource(R.drawable.ui_chevron_right), null, Modifier.size(20.dp), tint = paint.soft)
-            }
-        }
-        if (index < lines.lastIndex) Line()
-    }
-}
-
-@Composable
-private fun QuietCallers(view: QuietView, actions: MainActions) {
-    val paint = LocalPaint.current
-    Heading("Quiet callers", Modifier.padding(top = 6.dp, bottom = 8.dp))
-    if (!view.possible) {
-        Words("This needs Android 10 or later and Android’s call screening.", 16, paint.soft, lines = 4)
-        return
-    }
-    SwitchRow("Keep these callers quiet", "The phone does not ring. You still see the call", view.on, line = false, change = actions::quiet)
-    Section(if (view.numbers.isEmpty()) "Quiet" else "Quiet, ${numbers(view.numbers.size)}", 14.dp)
-    view.numbers.forEachIndexed { index, (number, note) ->
-        Row(Modifier.fillMaxWidth().heightIn(min = 62.dp), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Words(note.ifBlank { number }, 17, paint.text, FontWeight.SemiBold)
-                if (note.isNotBlank()) Words(number, 14, paint.soft)
-            }
-            RoundIcon(R.drawable.ui_close, "Remove ${note.ifBlank { number }}", paint.soft) { actions.removeQuiet(number) }
-        }
-        if (index < view.numbers.lastIndex) Line()
-    }
-    Quiet("Add a number", icon = R.drawable.ui_plus, onClick = actions::addQuiet)
-    Section("More", 14.dp)
-    SettingRow(R.drawable.call_phone, "Always let ring", if (view.always == 0) "Nobody yet" else numbers(view.always), onClick = actions::alwaysRing)
-    SettingRow(R.drawable.call_phone_off, "Refuse calls completely", if (view.refuse) "On, ${numbers(view.refused)}. The caller is turned away"
-        else "Off. The caller would be turned away", line = false, onClick = actions::refuse)
-}
-
-@Composable
-private fun Source(view: SourceView, actions: MainActions) {
-    val paint = LocalPaint.current
-    Heading("Contacts", Modifier.padding(top = 6.dp))
-    Section("Family book", 14.dp)
-    if (view.connected) {
-        Column(Modifier.fillMaxWidth().padding(vertical = 12.dp)) {
-            Words(view.server, 16, paint.text, FontWeight.SemiBold, lines = 2)
-            Words("Dialer only reads it. ${people(view.people)}", 14, paint.soft, lines = 2)
-            Words(view.status, 14, paint.soft, lines = 3)
-        }
-        Line()
-        SwitchRow("Refresh by itself", if (view.autoPossible) "While you look at People" else "Needs your sign-in saved on this phone", view.auto && view.autoPossible,
-            view.autoPossible, change = actions::autoRefresh)
-        SettingRow(R.drawable.ui_refresh_cw, if (view.loading) "Refreshing…" else "Refresh now", view.updated, onClick = { if (!view.loading) actions.refreshSource() }) {}
-        SettingRow(R.drawable.ui_log_out, "Disconnect", "Removes its people from Dialer", line = false, color = paint.no, onClick = actions::disconnectSource) {}
-    } else {
-        Words(if (view.saved) view.status else "The people your family shares. Dialer reads them from your own server and never changes them.", 16, paint.soft,
-            modifier = Modifier.padding(top = 6.dp, bottom = 14.dp), lines = 6)
-        if (view.loading) Words("Opening…", 16, paint.soft) else Filled(if (view.saved) "Manage saved people" else "Connect", onClick = actions::connectSource)
-    }
-    Section("This phone", 20.dp)
-    SettingRow(R.drawable.ui_contacts, "People saved on the phone", if (view.phoneAllowed) people(view.phonePeople) else "Dialer cannot see them",
-        line = false, onClick = { if (view.phoneAllowed) actions.appInfo() else actions.allow("contacts") }) {
-        Words(if (view.phoneAllowed) "Allowed" else "Allow", 15, if (view.phoneAllowed) paint.yes else paint.brand, FontWeight.SemiBold)
-    }
-    if (view.connected && view.books.isNotEmpty()) {
-        Section("Address books", 20.dp)
-        view.books.forEachIndexed { index, book ->
-            SwitchRow(book.name, if (book.on) "Shown in Dialer" else "Not loaded", book.on, !view.loading, index < view.books.lastIndex) { actions.book(book.id, it) }
-        }
     }
 }

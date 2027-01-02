@@ -21,6 +21,10 @@ class MissedFirstTest {
         assertNotNull(find(missed("a", 47)))
         assertNull(find(missed("a", 49)))
     }
+    @Test fun everybodyWhoStillWaitsIsCounted() {
+        val all = MissedFirst.all(listOf(missed("a", 1), spoke("c", 2), missed("b", 3), missed("a", 4), missed("c", 5), missed(null, 6), missed("d", 60)), now)
+        assertEquals(listOf(MissedFirst.Found(0, 2), MissedFirst.Found(2, 1)), all)
+    }
     @Test fun noCalls() = assertNull(find())
     @Test fun plainWords() {
         assertEquals("Nora called", MissedFirst.title("Nora", 1))

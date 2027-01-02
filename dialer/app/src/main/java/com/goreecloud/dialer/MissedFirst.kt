@@ -12,16 +12,19 @@ internal object MissedFirst {
      * [calls] are the newest first. A caller without a number, one in [quiet] and one that was called,
      * answered or declined since then are passed over. Old calls are left in the list below.
      */
-    fun find(calls: List<Item>, now: Long, quiet: Set<String> = emptySet()): Found? {
+    fun find(calls: List<Item>, now: Long, quiet: Set<String> = emptySet()): Found? = all(calls, now, quiet).firstOrNull()
+
+    /** Everybody who still waits for a call back, the newest first. */
+    fun all(calls: List<Item>, now: Long, quiet: Set<String> = emptySet()): List<Found> {
         val done = mutableSetOf<String>()
-        calls.forEachIndexed { index, call ->
-            if (now - call.at > DAYS * 24 * 60 * 60 * 1000) return null
-            val key = call.key ?: return@forEachIndexed
-            if (key in done || key in quiet) return@forEachIndexed
-            if (call.missed) return Found(index, calls.drop(index).filter { it.key == key }.takeWhile { it.missed }.size)
-            done.add(key)
+        val waiting = mutableListOf<Found>()
+        for ((index, call) in calls.withIndex()) {
+            if (now - call.at > DAYS * 24 * 60 * 60 * 1000) break
+            val key = call.key ?: continue
+            if (key in quiet || !done.add(key)) continue
+            if (call.missed) waiting.add(Found(index, calls.drop(index).filter { it.key == key }.takeWhile { it.missed }.size))
         }
-        return null
+        return waiting
     }
 
     fun title(name: String, count: Int): String = when (count) {

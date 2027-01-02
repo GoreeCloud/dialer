@@ -27,6 +27,8 @@ Standalone source snapshot of the existing MIT-licensed GoreeCloud Android Defau
 - Optional on-device caller intelligence, subject to device capability, privacy and consent.
 - Physical call lifecycle, lock-screen, Bluetooth, multi-SIM and emergency-routing review before stable release.
 
+Security problems go privately to GoreeCloud Support, see [SECURITY.md](SECURITY.md).
+
 No server is necessary for the core app. Optional future integration requires separate privacy/security review. No real emergency calls for testing.
 
 ### 0.2.4-dev qualification scope
@@ -140,3 +142,16 @@ The main screens and the call screens are new, after the drawings the founder ap
 - **Calls in progress:** Decline and Answer are two halves of one wide bar, and the buttons of a call form one block. Without a photo, the first letter of the name fills the screen in the person's color. An unknown caller is gray by day and by night.
 - **Photos:** a sharp photo is read once, away from the screen, and kept in memory for at most three people. It is dropped when the app reads its lists again.
 - **Unchanged:** calling, emergency routing, storage and network use. No new permission. From the phone's contacts, Dialer now also reads what kind of number it is, such as Home or Mobile.
+
+### 0.6.0-dev setup guide, tips, widgets and the remaining screens
+
+After the drawings the founder approved on December 27, 2026.
+
+- **Setup guide:** four steps on first use. Only somebody who opens Dialer from its icon gets it. A number to dial or a call never waits for it, and somebody who already uses Dialer as the phone app does not see it. It asks for nothing that Android does not ask again.
+- **Two tips** on the keypad, each pointing at the real key or field. Settings, Help and support, shows them again. The tip stands above its key, and moves to the other side only when it does not fit there. The emulator test measures the whole bubble and its pointer against the highlighted key.
+- **Two widgets,** Call someone and Missed calls. A tap on a face calls, unless that person has several numbers or Dialer is not the phone app: then the number comes up on the keypad. No other app can use this way to call. While Call someone is on the home screen, up to four favorites are kept in the app's own storage, and they are erased with the last such widget. Names and faces can be kept out of widgets: Call someone then shows the same figure for everybody, with a number, and no initials, photos or name-derived colors. A tap on such a figure never calls at once: the person comes up in Dialer first. Somebody who is only in the family book shows as a number in Missed calls, because Dialer keeps that book encrypted and opens it only while it is in use.
+- **Look:** like the phone, always light or always dark. **Screenshots:** allow, allow until leaving, or block. The window for signing in starts blocked and has its own choice. This uses the shared setting of GoreeCloud UI.
+- **During a call:** the other call stands at the very top with Merge and Swap, the keypad of a call stands at the bottom and shows its tones large, and a phone that hides the caller shows the two phones of the icon.
+- **Two animations of its own:** three dots travel between the phones while a call connects, and a phone dozes while there are no calls yet. Both stand still when Android's animations are off, and stop when they are not on screen.
+- **Not in it yet:** the AI page, which waits for the next GoreeCloud UI release; questions and answers, reporting a bug, and GoreeCloud Labs, which are not drawn or not approved yet.
+- **Unchanged:** emergency routing and network use. No new permission.

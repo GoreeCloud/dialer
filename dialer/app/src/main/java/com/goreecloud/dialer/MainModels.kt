@@ -4,9 +4,11 @@ import androidx.annotation.DrawableRes
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
+import com.goreecloud.ui.material3.GoreeScreenshotMode
 
 /** What the main screens show. No Android provider, Telecom or network object, so a test can draw every state. */
 internal data class PersonLine(
@@ -44,13 +46,20 @@ internal data class PersonView(val name: String, val tint: PersonTint, val initi
     val numbers: List<NumberLine>, val calls: List<CallBrief>?, val facts: List<Pair<String, String>>, val hasMore: Boolean)
 
 internal data class SettingsView(val phoneApp: Boolean, val phoneAppPossible: Boolean, val declined: Boolean, val fullPhoto: Boolean,
-    val speedDial: String, val quiet: String, val source: String, val version: String)
+    val speedDial: String, val quiet: String, val source: String, val look: String, val screenshots: String)
+/** How Dialer looks: like the phone, or always light or dark. */
+internal enum class AppTheme(val title: String, val spoken: String) { Phone("Same as phone", "Same as phone"), Light("Light", "Always light"), Dark("Dark", "Always dark") }
+internal data class LookView(val theme: AppTheme, val fullPhoto: Boolean, val whenLocked: Boolean, val widgetNames: Boolean)
+internal data class ScreenshotsView(val mode: GoreeScreenshotMode, val signIn: Boolean, val inRecents: Boolean, val canHide: Boolean)
+internal data class HelpView(val version: String)
 internal data class AccessLine(val id: String, @DrawableRes val icon: Int, val title: String, val detail: String, val allowed: Boolean)
 internal data class AccessView(val lines: List<AccessLine>, val favorites: Int)
 internal data class SpeedLine(val slot: Int, val person: PersonLine?)
-internal data class QuietView(val possible: Boolean, val on: Boolean, val numbers: List<Pair<String, String>>,
+/** [written] is the number as people write it. [lately] says when they called last, if Dialer may know. */
+internal data class QuietLine(val number: String, val written: String, val name: String, val lately: String)
+internal data class QuietView(val possible: Boolean, val on: Boolean, val numbers: List<QuietLine>,
     val always: Int, val refuse: Boolean, val refused: Int)
-internal data class BookLine(val id: String, val name: String, val on: Boolean)
+internal data class BookLine(val id: String, val name: String, val on: Boolean, val people: Int = 0)
 internal data class SourceView(val connected: Boolean, val saved: Boolean, val loading: Boolean, val server: String, val people: Int,
     val status: String, val updated: String, val auto: Boolean, val autoPossible: Boolean,
     val phoneAllowed: Boolean, val phonePeople: Int, val books: List<BookLine>)
@@ -61,7 +70,8 @@ internal data class MainView(
     val keypad: KeypadView? = null, val recents: RecentsView? = null, val people: PeopleView? = null,
     val person: PersonView? = null,
     val settings: SettingsView? = null, val access: AccessView? = null, val speed: List<SpeedLine>? = null,
-    val quiet: QuietView? = null, val source: SourceView? = null, val look: CallLook? = null)
+    val quiet: QuietView? = null, val source: SourceView? = null, val look: LookView? = null,
+    val screenshots: ScreenshotsView? = null, val help: HelpView? = null, val setup: SetupView? = null)
 
 internal class MainUi {
     var view by mutableStateOf<MainView?>(null)
@@ -70,6 +80,10 @@ internal class MainUi {
     var below by mutableStateOf(0)
     /** Pixels at the top that the clock and battery cover. */
     var above by mutableStateOf(0)
+    /** The tip on the keypad: 1, 2, or 0 for none. It points at where its key or field stands. */
+    var tip by mutableStateOf(0)
+    var keyAt by mutableStateOf<Rect?>(null)
+    var numberAt by mutableStateOf<Rect?>(null)
     fun type(text: String) {
         val at = draft.selection
         val next = draft.text.replaceRange(at.min, at.max, text)
@@ -119,7 +133,17 @@ internal interface MainActions {
     fun typeNumberForSpeedDial()
     fun phoneApp()
     fun appInfo()
-    fun lookChanged()
+    fun theme(theme: AppTheme)
+    fun showWhenLocked(on: Boolean)
+    fun widgetNames(on: Boolean)
+    fun screenshots(mode: GoreeScreenshotMode)
+    fun signInScreenshots(on: Boolean)
+    fun pictureInRecents(on: Boolean)
+    fun showTips()
+    fun nextTip()
+    fun setupNext()
+    /** Opens a page of the project in the browser: "guide" or "security". */
+    fun open(what: String)
     fun clearFavorites()
     fun clearEverything()
     fun speedSlot(slot: Int)

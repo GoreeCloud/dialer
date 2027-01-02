@@ -11,6 +11,7 @@ import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.*
+import org.junit.Before
 import org.junit.Test
 import org.junit.Rule
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -38,6 +39,8 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class DialerRuntimeSmokeTest {
     @get:Rule val composeRule = createEmptyComposeRule()
+    /** Somebody who has used Dialer before: no guide and no tips in the way. */
+    @Before fun notTheFirstTime() { FirstUse(InstrumentationRegistry.getInstrumentation().targetContext).apply { setupDone = true; tipsDone = true } }
     private fun number() = composeRule.onNodeWithContentDescription("Phone number")
     private fun assertDraft(expected: String) {
         composeRule.waitForIdle()
@@ -60,7 +63,7 @@ class DialerRuntimeSmokeTest {
             composeRule.onNodeWithText("Allow call history").assertIsDisplayed()
             press("Settings")
             composeRule.waitForIdle()
-            composeRule.onNodeWithText("When someone calls").performScrollTo().assertIsDisplayed()
+            composeRule.onNodeWithText("Help and support").performScrollTo().assertIsDisplayed()
             // Back leads to the page Settings was opened from.
             composeRule.onNodeWithContentDescription("Back").performScrollTo().performClick()
             composeRule.waitForIdle()
@@ -74,7 +77,7 @@ class DialerRuntimeSmokeTest {
         ActivityScenario.launch(DialerActivity::class.java).use {
             press("Settings")
             composeRule.waitForIdle()
-            for ((row, inside) in listOf("When someone calls" to "Show who it is when locked", "Speed dial" to "Hold a key to bring up its number. It never calls by itself.",
+            for ((row, inside) in listOf("Look" to "Show who it is when locked", "Screenshots" to "Allow until I leave Dialer", "Help and support" to "Report a security problem", "Speed dial" to "Hold a key to bring up its number. It never calls by itself.",
                 "Contacts" to "Family book", "What Dialer can see" to "Tracks you or shows ads")) {
                 composeRule.onNodeWithText(row).performScrollTo().performClick()
                 composeRule.waitForIdle()
@@ -97,12 +100,12 @@ class DialerRuntimeSmokeTest {
             composeRule.waitForIdle()
             composeRule.onNodeWithText("Speed dial").performScrollTo().performClick()
             composeRule.waitForIdle()
-            composeRule.onAllNodesWithText("Choose someone")[0].performClick()
+            press("2, choose someone")
             composeRule.waitForIdle()
             composeRule.onNodeWithText("Choose someone for 2").assertIsDisplayed()
             press("Back")
             composeRule.waitForIdle()
-            composeRule.onAllNodesWithText("Choose someone")[0].assertIsDisplayed()
+            composeRule.onNodeWithContentDescription("2, choose someone").assertIsDisplayed()
             assertTrue(store.entries().isEmpty())
         }
     }
@@ -264,6 +267,86 @@ class DialerRuntimeSmokeTest {
             scenario.recreate()
             assertDraft("5550199")
         }
+    }
+
+    @Test fun theFirstOpeningGuidesAndIsNotRepeated() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val first = FirstUse(context).apply { setupDone = false; tipsDone = false }
+        fun text(words: String) = composeRule.onNodeWithText(words)
+        ActivityScenario.launch(DialerActivity::class.java).use { scenario ->
+            text("Hello.").assertIsDisplayed()
+            text("Start").performClick(); composeRule.waitForIdle()
+            // An emulator without a phone role leaves that step out.
+            if (composeRule.onAllNodesWithText("Not now").fetchSemanticsNodes().isNotEmpty()) { text("Not now").performClick(); composeRule.waitForIdle() }
+            composeRule.onNodeWithContentDescription("Allow Contacts").performScrollTo().assertIsDisplayed()
+            // Turning the phone keeps the step.
+            scenario.recreate(); composeRule.waitForIdle()
+            text("Continue").performScrollTo().performClick(); composeRule.waitForIdle()
+            assertFalse(first.setupDone)
+            text("Open Dialer").performClick(); composeRule.waitForIdle()
+            assertTrue(first.setupDone)
+            text("Hold 2 for someone").assertIsDisplayed()
+            text("Next").performClick(); composeRule.waitForIdle()
+            text("Spell a name").assertIsDisplayed()
+            assertFalse(first.tipsDone)
+            text("Got it").performClick(); composeRule.waitForIdle()
+            assertTrue(first.tipsDone)
+            press("2, ABC"); assertDraft("2")
+        }
+        ActivityScenario.launch(DialerActivity::class.java).use {
+            composeRule.onNodeWithText("Name or number").assertIsDisplayed()
+            composeRule.onNodeWithTag("tip").assertDoesNotExist()
+        }
+    }
+
+    @Test fun aNumberToDialNeverWaitsForTheGuide() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        FirstUse(context).apply { setupDone = false; tipsDone = false }
+        ActivityScenario.launch<DialerActivity>(Intent(Intent.ACTION_DIAL, Uri.parse("tel:+14155550123")).setClass(context, DialerActivity::class.java)).use {
+            assertDraft("+14155550123")
+            composeRule.onNodeWithTag("setup").assertDoesNotExist()
+            composeRule.onNodeWithTag("tip").assertDoesNotExist()
+        }
+    }
+
+    @Test fun aWidgetOpensAPageAndNothingElse() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        fun open(tab: String) = Intent(context, DialerActivity::class.java).putExtra(DialerActivity.EXTRA_TAB, tab)
+        ActivityScenario.launch<DialerActivity>(open("recents")).use { composeRule.onNodeWithText("See who called").assertIsDisplayed() }
+        ActivityScenario.launch<DialerActivity>(open("call")).use { composeRule.onNodeWithText("Name or number").assertIsDisplayed() }
+        // No other app can start the page that calls, or draw the widgets for us.
+        val info = context.packageManager.getPackageInfo(context.packageName, PackageManager.GET_ACTIVITIES or PackageManager.GET_RECEIVERS)
+        for (name in listOf("WidgetCallActivity", "PeopleWidget", "MissedWidget"))
+            assertFalse(name, (info.activities.orEmpty().toList() + info.receivers.orEmpty()).single { it.name.endsWith(name) }.exported)
+    }
+
+    @Test fun lightAndDarkCanBeChosen() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val look = CallLook(context)
+        try {
+            for ((theme, night) in listOf(AppTheme.Dark to true, AppTheme.Light to false)) {
+                look.theme = theme
+                ActivityScenario.launch(DialerActivity::class.java).use { it.onActivity { activity ->
+                    assertEquals(night, activity.resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK == android.content.res.Configuration.UI_MODE_NIGHT_YES)
+                } }
+            }
+        } finally { look.clear() }
+    }
+
+    @Test fun screenshotsCanBeBlocked() {
+        val app = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as DialerApp
+        fun secure(scenario: ActivityScenario<DialerActivity>): Boolean { var on = false; scenario.onActivity { on = it.window.attributes.flags and android.view.WindowManager.LayoutParams.FLAG_SECURE != 0 }; return on }
+        try {
+            ActivityScenario.launch(DialerActivity::class.java).use { scenario ->
+                assertFalse(secure(scenario))
+                press("Settings"); composeRule.waitForIdle()
+                composeRule.onNodeWithText("Screenshots").performScrollTo().performClick(); composeRule.waitForIdle()
+                composeRule.onNodeWithText("Block").performScrollTo().performClick(); composeRule.waitForIdle()
+                assertTrue(secure(scenario))
+                composeRule.onNodeWithText("Always allow").performScrollTo().performClick(); composeRule.waitForIdle()
+                assertFalse(secure(scenario))
+            }
+        } finally { InstrumentationRegistry.getInstrumentation().runOnMainSync { app.screenshots.choose(com.goreecloud.ui.material3.GoreeScreenshotMode.Always) } }
     }
 
     @Test fun keypadDigitsDeleteAndHoldingZeroWorkWithoutCalling() {

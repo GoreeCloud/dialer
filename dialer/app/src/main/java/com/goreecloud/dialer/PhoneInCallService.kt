@@ -93,6 +93,7 @@ class PhoneInCallService : InCallService() {
     override fun onCallRemoved(call: Call) {
         CallSession.remove(this, call)
         super.onCallRemoved(call)
+        Widgets.refreshMissed(this, wait = 2500)
     }
 
     override fun onCallAudioStateChanged(audioState: CallAudioState) {

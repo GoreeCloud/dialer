@@ -23,12 +23,15 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.goreecloud.ui.material3.GoreeAccent
 import com.goreecloud.ui.material3.GoreeCloudExpressiveTheme
+import com.goreecloud.ui.material3.GoreeScreenshotMode
 import org.junit.Assert.*
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -42,6 +45,8 @@ class MainScreensTest {
     @get:Rule val rule = createEmptyComposeRule()
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
     private val pressed = mutableListOf<String>()
+    /** Somebody who has used Dialer before: no guide and no tips in the way. */
+    @Before fun notTheFirstTime() { FirstUse(InstrumentationRegistry.getInstrumentation().targetContext).apply { setupDone = true; tipsDone = true } }
     private val actions = Proxy.newProxyInstance(MainActions::class.java.classLoader, arrayOf(MainActions::class.java)) { self, method, values ->
         // Compose also compares the object with itself.
         when (method.name) {
@@ -78,11 +83,11 @@ class MainScreensTest {
         listOf("Organization" to "Harbor Clinic"), true) }
     private val names = listOf("Amara Cole", "Ben Okafor", "Dana Whit", "Elise Hart", "Finn Archer", "Grandma June", "Hugo Bell", "Ines Park", "Leo Marsh", "Mateo Ruiz", "Nora Field", "Owen Lake", "Priya Shah", "Theo Brandt")
     private val people = PeopleView(true, true, false, false, "Everyone", "Updated 10:06 AM", "", listOf(june, nora, theo, mateo), names.mapIndexed { i, name -> person("p$i", name) })
-    private val settings = SettingsView(true, true, false, true, "2 people", "4 numbers do not ring", "Family book and this phone", "0.0.0")
+    private val settings = SettingsView(true, true, false, true, "2 people", "4 numbers do not ring", "Family book and this phone", "Same as phone", "Allowed")
 
-    private fun show(name: String, view: MainView, dark: Boolean = false, scale: Float = 1f, draft: String = "", check: (MainUi) -> Unit = {}) {
+    private fun show(name: String, view: MainView, dark: Boolean = false, scale: Float = 1f, draft: String = "", tip: Int = 0, check: (MainUi) -> Unit = {}) {
         pressed.clear()
-        val ui = MainUi().apply { this.view = view; this.draft = TextFieldValue(draft, TextRange(draft.length)) }
+        val ui = MainUi().apply { this.view = view; this.draft = TextFieldValue(draft, TextRange(draft.length)); this.tip = tip }
         ActivityScenario.launch(DialerActivity::class.java).use { scenario ->
             scenario.onActivity { activity ->
                 val shown = Configuration(activity.resources.configuration).apply {
@@ -200,7 +205,7 @@ class MainScreensTest {
         rule.onNodeWithText("Allow call history").performClick(); did("allow:calls")
     }
     @Test fun recentsWithoutCalls() = show("recents-none", MainView("recents", recents = recents.copy(any = false, days = emptyList()))) {
-        rule.onNodeWithText("No calls yet").assertIsDisplayed()
+        rule.onNodeWithText("Quiet in here").assertIsDisplayed()
         rule.onNodeWithText("Open keypad").performClick(); did("tab:keypad")
     }
     @Test fun recentsFailedCanBeRetried() = show("recents-failed", MainView("recents", recents = recents.copy(failed = true, any = false, days = emptyList()))) {
@@ -260,15 +265,79 @@ class MainScreensTest {
         rule.onNodeWithText("Clear everything Dialer saved").performScrollTo().performClick(); did("clearEverything")
     }
     @Test fun speedDialPage() = show("settings-speed", MainView("settings", "speed", speed = (2..9).map { SpeedLine(it, when (it) { 2 -> june; 5 -> theo; else -> null }) })) {
-        rule.onNodeWithText("Grandma June").performClick(); did("speedSlot:2")
+        rule.onNodeWithContentDescription("2, Grandma June. Change").performClick(); did("speedSlot:2")
+        rule.onNodeWithContentDescription("3, choose someone").performClick(); did("speedSlot:3")
+        rule.onNodeWithContentDescription("1, voicemail").performClick(); did("voicemail")
     }
+    @Test fun speedDialPageInDark() = show("settings-speed-dark", MainView("settings", "speed", speed = (2..9).map { SpeedLine(it, when (it) { 2 -> june; 5 -> theo; 7 -> nora; else -> null }) }), dark = true)
+    @Test fun lookPage() = show("settings-look", MainView("settings", "look", look = LookView(AppTheme.Phone, true, true, true))) {
+        rule.onNodeWithText("Dark").performClick(); did("theme:Dark")
+        rule.onNodeWithText("Show who it is when locked").performScrollTo().performClick(); did("showWhenLocked:false")
+        rule.onNodeWithText("Names in widgets").performScrollTo().performClick(); did("widgetNames:false")
+    }
+    @Test fun lookPageInDark() = show("settings-look-dark", MainView("settings", "look", look = LookView(AppTheme.Dark, true, false, true)), dark = true)
+    @Test fun lookPageWithLargeText() = show("settings-look-large-text", MainView("settings", "look", look = LookView(AppTheme.Light, true, true, true)), scale = 2f) { rule.onNodeWithText("Dark").assertIsDisplayed() }
+    @Test fun screenshotsPage() = show("settings-screenshots", MainView("settings", "screenshots", screenshots = ScreenshotsView(GoreeScreenshotMode.Always, false, true, true))) {
+        rule.onNodeWithText("Block").performClick(); did("screenshots:Block")
+        rule.onNodeWithText("Allow there too").performScrollTo().performClick(); did("signInScreenshots:true")
+        rule.onNodeWithText("Show Dialer’s picture").performScrollTo().performClick(); did("pictureInRecents:false")
+    }
+    @Test fun screenshotsBlocked() = show("settings-screenshots-blocked", MainView("settings", "screenshots", screenshots = ScreenshotsView(GoreeScreenshotMode.Block, false, true, true)), dark = true) {
+        rule.onNodeWithText("Allow there too").assertDoesNotExist()
+    }
+    @Test fun helpPage() = show("settings-help", MainView("settings", "help", help = HelpView("0.0.0"))) {
+        rule.onNodeWithText("Show the tips again").performClick(); did("showTips")
+        rule.onNodeWithText("How Dialer works").performClick(); did("open:guide")
+        rule.onNodeWithText("Report a security problem").performScrollTo().performClick(); did("open:security")
+    }
+
+    private val may = listOf(AccessLine("contacts", R.drawable.ui_contacts, "Contacts", "To show who is calling", true),
+        AccessLine("calls", R.drawable.ui_clock, "Call history", "To fill Calls", false), AccessLine("notifications", R.drawable.call_phone_fill, "Notifications", "To answer from anywhere", false))
+    private fun setup(step: SetupStep, phoneApp: Boolean = false) = MainView("setup", setup = SetupView(step, SetupStep.entries, phoneApp, may))
+    @Test fun setupSaysHello() = show("setup-1", setup(SetupStep.Hello)) { rule.onNodeWithText("Start").performClick(); did("setupNext") }
+    @Test fun setupOffersThePhoneApp() = show("setup-2", setup(SetupStep.PhoneApp)) {
+        rule.onNodeWithText("Make Dialer my phone app").performClick(); did("phoneApp")
+        rule.onNodeWithText("Not now").performClick(); did("setupNext")
+    }
+    @Test fun setupAsksForEachPermission() = show("setup-3", setup(SetupStep.Access)) {
+        rule.onNodeWithText("Allowed").assertIsDisplayed()
+        rule.onNodeWithContentDescription("Allow Call history").performClick(); did("allow:calls")
+        rule.onNodeWithText("Continue").performClick(); did("setupNext")
+    }
+    @Test fun setupIsReady() = show("setup-4", setup(SetupStep.Ready)) { rule.onNodeWithText("Open Dialer").performClick(); did("setupNext") }
+    @Test fun setupWithLargeText() = show("setup-large-text", setup(SetupStep.Access), scale = 2f) { rule.onNodeWithText("Continue").performScrollTo().assertIsDisplayed() }
+
+    @Test fun theFirstTipPointsAtTheKey() = show("tip-1", MainView("keypad", keypad = keypad), tip = 1) {
+        rule.onNodeWithText("Hold 2 for Grandma").assertIsDisplayed()
+        val key = rule.onNodeWithContentDescription("2, ABC. Hold for Grandma June").fetchSemanticsNode().boundsInRoot
+        // The approved drawing has the tip above the key. It may only stand below when it does not fit there.
+        // Check the whole bubble and pointer, not the position of its Next label on only one side.
+        val bubble = rule.onNodeWithTag("tip-bubble", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+        val pointer = rule.onNodeWithTag("tip-pointer", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+        assertTrue("The tip covers its key: bubble=$bubble key=$key", bubble.bottom <= key.top || bubble.top >= key.bottom)
+        assertTrue("The pointer covers its key: pointer=$pointer key=$key", pointer.bottom <= key.top || pointer.top >= key.bottom)
+        val available = rule.onNodeWithTag("tip").fetchSemanticsNode().boundsInRoot
+        val room = key.top - available.top
+        val above = bubble.height + with(rule.density) { 32.dp.toPx() } <= room || room > available.bottom - key.bottom
+        assertTrue("The tip must stand above its key when it fits, or else where there is more room", if (above) bubble.bottom <= key.top && pointer.bottom <= key.top else bubble.top >= key.bottom && pointer.top >= key.bottom)
+        assertTrue("The pointer does not point toward its key", pointer.center.x in key.left..key.right)
+        rule.onNodeWithText("Next").assertIsDisplayed()
+        // Nothing behind a tip can be pressed by accident.
+        rule.onNodeWithTag("tip").performTouchInput { click(bottomCenter) }
+        assertTrue(pressed.isEmpty())
+        rule.onNodeWithText("Next").performClick(); did("nextTip")
+    }
+    @Test fun theSecondTipPointsAtTheField() = show("tip-2", typing(), draft = "667", tip = 2) { rule.onNodeWithText("Got it").assertIsDisplayed().performClick(); did("nextTip") }
+    @Test fun aTipInDark() = show("tip-1-dark", MainView("keypad", keypad = keypad.copy(speed = emptyMap())), dark = true, tip = 1) { rule.onNodeWithText("Hold 2 for someone").assertIsDisplayed() }
+    @Test fun aTipWithLargeText() = show("tip-1-large-text", MainView("keypad", keypad = keypad), scale = 2f, tip = 1) { rule.onNodeWithText("Next").performScrollTo().assertIsDisplayed() }
+    private fun typing() = MainView("keypad", keypad = typed)
     @Test fun quietCallersPage() = show("settings-quiet", MainView("settings", "screening", quiet = QuietView(true, true,
-        listOf("(312) 555-0188" to "", "(312) 555-0173" to "Moss Hardware"), 2, false, 0))) {
-        rule.onNodeWithContentDescription("Remove Moss Hardware").performClick(); did("removeQuiet:(312) 555-0173")
+        listOf(QuietLine("+13125550188", "(312) 555-0188", "", "Declined today"), QuietLine("+13125550173", "(312) 555-0173", "Moss Hardware", "")), 2, false, 0))) {
+        rule.onNodeWithContentDescription("Remove Moss Hardware").performClick(); did("removeQuiet:+13125550173")
         rule.onNodeWithText("Keep these callers quiet").performClick(); did("quiet:false")
     }
     @Test fun contactsSourcePage() = show("settings-contacts", MainView("settings", "radicale", source = SourceView(true, true, false, "dav.example.com", 214, "Connected", "Updated 10:06 AM",
-        true, true, true, 38, listOf(BookLine("a", "Family", true), BookLine("b", "Work", false))))) {
+        true, true, true, 38, listOf(BookLine("a", "Family", true, 214), BookLine("b", "Work", false))))) {
         rule.onNodeWithText("Refresh now").performClick(); did("refreshSource")
         rule.onNodeWithText("Work").performScrollTo().performClick(); did("book:b:true")
     }
