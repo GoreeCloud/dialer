@@ -676,7 +676,7 @@ class DialerActivity : ComponentActivity() {
         }
         override fun silence() {
             if (trying) return
-            try { getSystemService(TelecomManager::class.java)?.silenceRinger() } catch (_: SecurityException) { showError("Only the phone app can silence a call.") }
+            if (!PhoneRoleActions.silenceRinger(this@DialerActivity)) showError("Only the phone app can silence a call.")
         }
         override fun end() { current()?.takeIf { it.state != Call.STATE_DISCONNECTED }?.disconnect() }
         override fun mute() {

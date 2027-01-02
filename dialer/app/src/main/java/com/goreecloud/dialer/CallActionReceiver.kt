@@ -4,7 +4,6 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.telecom.Call
-import android.telecom.TelecomManager
 import android.telecom.VideoProfile
 
 /** Only explicit, non-exported notification actions reach this receiver. */
@@ -21,7 +20,7 @@ class CallActionReceiver : BroadcastReceiver() {
             ANSWER -> if (call.state == Call.STATE_RINGING) call.answer(VideoProfile.STATE_AUDIO_ONLY)
             DECLINE -> if (call.state == Call.STATE_RINGING) call.reject(false, null)
             END -> if (call.state != Call.STATE_DISCONNECTED) call.disconnect()
-            SILENCE -> if (call.state == Call.STATE_RINGING) try { context.getSystemService(TelecomManager::class.java)?.silenceRinger() } catch (_: SecurityException) { }
+            SILENCE -> if (call.state == Call.STATE_RINGING) PhoneRoleActions.silenceRinger(context)
             MUTE -> if (CallSession.foreground() === call) CallSession.service?.toggleMute()
             SPEAKER -> if (CallSession.foreground() === call) CallSession.service?.toggleSpeaker()
         }
