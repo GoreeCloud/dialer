@@ -159,13 +159,15 @@ class TryCallService : Service() {
         val open = PendingIntent.getActivity(this, 22, Intent(this, DialerActivity::class.java).setAction("try").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         val notice = CallNotice(true, "Test call", "Nobody is calling", null, CallNotice.TEAL, 0, extra, null, null, null, null, open, done, done, done)
+        // Exactly like a real call, or the test would say nothing about one.
+        val fullScreen = Build.VERSION.SDK_INT < 34 || getSystemService(NotificationManager::class.java).canUseFullScreenIntent()
         val shown = runCatching {
-            val built = notice.build(this, foreground = true, fullScreen = false, covered = false)
+            val built = notice.build(this, foreground = true, fullScreen = fullScreen, covered = false)
             if (Build.VERSION.SDK_INT >= 29) startForeground(CallNotice.TRY_ID, built, ServiceInfo.FOREGROUND_SERVICE_TYPE_PHONE_CALL) else startForeground(CallNotice.TRY_ID, built)
         }.isSuccess
         // Android lets only the phone app do that. Any other time the same words come without the color.
         if (!shown) {
-            getSystemService(NotificationManager::class.java).notify(CallNotice.TRY_ID, notice.build(this, foreground = false, fullScreen = false, covered = false))
+            getSystemService(NotificationManager::class.java).notify(CallNotice.TRY_ID, notice.build(this, foreground = false, fullScreen = fullScreen, covered = false))
             handler.postDelayed({ getSystemService(NotificationManager::class.java).cancel(CallNotice.TRY_ID) }, SECONDS * 1000)
         }
         handler.postDelayed({ stopSelf() }, SECONDS * 1000)

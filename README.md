@@ -1,13 +1,13 @@
 # GoreeCloud Dialer
 
-**Internal document revision:** rev.6  
-**Last edited:** 2027-01-02T07:47:08+00:00
+**Internal document revision:** rev.7  
+**Last edited:** 2027-01-02T13:35:45+00:00
 
 **Reach the people who matter.**
 
 Native, open-source Android phone application for the GoreeCloud family ecosystem, inspired by the usability of Samsung Phone and Google Phone without copying proprietary code or artwork.
 
-**Development preview — not a certified emergency or primary phone replacement.** The newest version is 0.7.0-dev. It has not been released.
+**Development preview — not a certified emergency or primary phone replacement.** The newest version is 0.7.1-dev. It has not been released.
 
 - Offline keypad, T9 contacts, favorites, speed dial and filtered recents with local contact names and bounded call statistics.
 - Android Telecom default-phone integration and live call controls.
@@ -175,3 +175,7 @@ After the drawings the founder approved on January 1, 2027.
 - **New permissions:** `FOREGROUND_SERVICE` and `FOREGROUND_SERVICE_PHONE_CALL`, only for the notification of a running call. Android lets only the phone app use them and asks nobody. The part that hears about missed calls accepts that message from Android alone.
 - **Letters:** Figtree by The Figtree Project Authors, under the SIL Open Font License 1.1. It is inside the app, with its license, so nothing is fetched.
 - **Unchanged:** emergency routing and network use.
+
+### 0.7.1-dev the test call looks like a real one
+
+The test call under When someone calls left out one thing that a real call has: the right to open over the lock screen. Now both are announced in the same way. Where another app has switched off Android's notification panel, no app can show a banner; Full screen works there too. No new permission.

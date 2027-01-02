@@ -1,8 +1,8 @@
 # Implemented features
 
-Internal document revision: rev.3. Last edited: 2027-01-02T07:47:08+00:00.
+Internal document revision: rev.4. Last edited: 2027-01-02T13:35:45+00:00.
 
-State of 0.7.0-dev. This is a development preview, not a certified primary or emergency phone. Everything here is on `main`.
+State of 0.7.1-dev. This is a development preview, not a certified primary or emergency phone. Everything here is on `main`.
 
 ## Calling
 
@@ -38,7 +38,7 @@ State of 0.7.0-dev. This is a development preview, not a certified primary or em
 | Target | State |
 | --- | --- |
 | Android 8, 15 and 16 | Every change passes the build, the unit tests and the emulator tests, with invented people. A simulated call runs on Android 15 and 16 |
-| Android 17, one real phone | 0.6.1-dev installed over the older version, opened without a crash, and kept its permissions and role. 0.7.0-dev is not on a real phone yet. The phone has no service, so no call was made |
+| Android 17, one real phone | 0.6.1-dev installed over the older version, opened without a crash, and kept its permissions and role. 0.7.0-dev did the same on January 2, 2027, and its test call was seen there. The phone has no service, so no call was made |
 | Android 9 to 14 | Supported by the build, not tested |
 | Tablets, foldables | Not tested |
 
