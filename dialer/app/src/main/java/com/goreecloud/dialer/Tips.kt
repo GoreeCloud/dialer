@@ -73,19 +73,19 @@ internal fun Tip(number: Int, person: String?, target: Rect?, actions: MainActio
         val clock = LocalAbove.current
         Canvas(Modifier.fillMaxSize().graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)) {
             drawRect(Color(0xFF021418).copy(alpha = .56f))
-            val round = CornerRadius(20.dp.toPx())
+            val round = CornerRadius(34.dp.toPx())
             drawRoundRect(Color.Black, hole.topLeft, hole.size, round, blendMode = BlendMode.Clear)
             drawRoundRect(TipBack, hole.topLeft - Offset(spread / 2, spread / 2), Size(hole.width + spread, hole.height + spread), round, style = Stroke(spread))
         }
         // Above the key as drawn, below the field. Without room above, it takes the side that has more.
         Layout({
-            Column(Modifier.widthIn(max = 420.dp).fillMaxWidth().testTag("tip-bubble").clip(RoundedCornerShape(28.dp)).background(TipBack).verticalScroll(rememberScrollState())
+            Column(Modifier.widthIn(max = 420.dp).fillMaxWidth().testTag("tip-bubble").clip(RoundedCornerShape(34.dp)).background(TipBack).verticalScroll(rememberScrollState())
                 .padding(start = 22.dp, end = 12.dp, top = 20.dp, bottom = 10.dp).semantics { liveRegion = LiveRegionMode.Polite }) {
                 Big(title, 24, TipInk, Modifier.padding(end = 8.dp), 3)
                 Words(text, 16, TipInk, FontWeight.Medium, Modifier.padding(top = 8.dp, bottom = 4.dp, end = 8.dp), lines = 9)
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                     Words("$number of 2", 14, TipInk, FontWeight.SemiBold)
-                    Box(Modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(16.dp)).clickable(role = Role.Button, onClick = actions::nextTip).padding(horizontal = 16.dp),
+                    Box(Modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(24.dp)).clickable(role = Role.Button, onClick = actions::nextTip).padding(horizontal = 16.dp),
                         contentAlignment = Alignment.Center) { Words(if (number == 1) "Next" else "Got it", 17, TipInk, FontWeight.Bold) }
                 }
             }

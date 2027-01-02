@@ -1,7 +1,6 @@
 package com.goreecloud.dialer
 
 import android.animation.ValueAnimator
-import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -110,26 +109,19 @@ internal fun loop(millis: Int, rest: Float = 0f): State<Float> {
 }
 
 private fun wave(at: Float) = ((1 - cos(at * 2 * PI)) / 2).toFloat()
-private val travel = CubicBezierEasing(.4f, 0f, .3f, 1f)
 
-/** While the call connects: three dots travel from the front phone to the other one. Drawn for Dialer, approved December 27, 2026. */
+/** A call is on its way, or comes in without a name: two phones close together that lean toward each other. Approved January 1, 2027. */
 @Composable
 internal fun ConnectingPhones(modifier: Modifier = Modifier) {
     val run = loop(1800)
     Canvas(modifier) {
         val now = run.value
-        val unit = minOf(size.width / 188f, size.height / 136f)
-        withTransform({ translate((size.width - 188f * unit) / 2, (size.height - 136f * unit) / 2); scale(unit, unit, Offset.Zero); translate(30f, 4f) }) {
+        val unit = minOf(size.width / 170f, size.height / 132f)
+        withTransform({ translate((size.width - 170f * unit) / 2, (size.height - 132f * unit) / 2); scale(unit, unit, Offset.Zero) }) {
             with(Phones) {
                 val lean = wave(now)
-                withTransform({ rotate(-2.5f * lean, Offset(22f, 110f)) }) { back(Offset(10f, 63f), -14f, 1f) }
-                withTransform({ rotate(2.5f * lean, Offset(108f, 118f)) }) { front(Offset(108f, 72f), 10f, 1f) { callButton(4f, 1f + .08f * wave((now / .6f).coerceAtMost(1f))) } }
-            }
-            for (index in 0..2) {
-                // Shifted, so that the three are on their way in the very first picture too.
-                val at = (now + .3f + index * .2f) % 1f
-                val go = travel.transform(at)
-                drawCircle(Color.White, 4.2f, Offset(82f - 118f * go, 58f - 34f * go), alpha = minOf(at / .15f, (1 - at) / .15f, 1f))
+                withTransform({ rotate(2f * lean, Offset(66f, 116f)) }) { back(Offset(58f, 63f), -14f, 1f) }
+                withTransform({ rotate(-2f * lean, Offset(106f, 120f)) }) { front(Offset(114f, 69f), 10f, 1f) { callButton(4f, 1f + .07f * wave((now / .6f).coerceAtMost(1f))) } }
             }
         }
     }

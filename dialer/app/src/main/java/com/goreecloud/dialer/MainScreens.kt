@@ -1,11 +1,10 @@
 package com.goreecloud.dialer
 
 import androidx.annotation.DrawableRes
-import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -70,7 +69,6 @@ import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
@@ -78,6 +76,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.boundsInRoot
@@ -99,7 +98,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
@@ -109,31 +107,30 @@ import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.launch
 
-/** The colors of the drawings approved on December 27, 2026. Every text pair keeps at least 4.5 to 1. */
+/** The colors of the drawings approved on January 1, 2027. Every text pair keeps at least 4.5 to 1. */
 internal class Paint(val dark: Boolean, val back: Color, val tonal: Color, val text: Color, val soft: Color, val line: Color,
     val brand: Color, val onBrand: Color, val chosen: Color, val onChosen: Color, val yes: Color, val no: Color,
-    val panel: Color, val key: Color, val bar: Color, val barLine: Color)
+    val panel: Color, val bar: Color)
 
-internal val LightPaint = Paint(false, Color(0xFFF5F9F9), Color(0xFFE6EFF0), Color(0xFF0C2024), Color(0xFF4C6266), Color(0xFFDBE6E7),
-    Color(0xFF00697A), Color.White, Color(0xFFCFEFF3), Color(0xFF064D58), Color(0xFF166B4B), Color(0xFFB3261E),
-    Color(0xFF064D58), Color(0xFF0A5C69), Color.White, Color(0xFFD5E1E2))
-internal val DarkPaint = Paint(true, Color(0xFF081214), Color(0xFF13262A), Color(0xFFE9F5F6), Color(0xFF9BB2B6), Color(0xFF1B2B2E),
-    Color(0xFF8BE7F1), Color(0xFF003A42), Color(0xFF0F4C57), Color(0xFFD7FAFF), Color(0xFF95E0BB), Color(0xFFFF9C93),
-    Color(0xFF0C2B31), Color(0xFF123B43), Color(0xFF14262A), Color(0xFF284045))
+internal val LightPaint = Paint(false, Color(0xFFEDF6F7), Color(0xFFD9E9EB), Color(0xFF0C2024), Color(0xFF4C6266), Color(0xFFD3E2E4),
+    Color(0xFF00697A), Color.White, Color(0xFFCFEBEF), Color(0xFF064D58), Color(0xFF166B4B), Color(0xFFA3221A),
+    Color(0xFF064D58), Color.White)
+internal val DarkPaint = Paint(true, Color(0xFF0A1719), Color(0xFF1A2E32), Color(0xFFEAF4F5), Color(0xFF9DB3B7), Color(0xFF1F3236),
+    Color(0xFF7FDDE8), Color(0xFF003A42), Color(0xFF153F49), Color(0xFFD7FAFF), Color(0xFF95E0BB), Color(0xFFFFB4A9),
+    Color(0xFF12505C), Color(0xFF13262A))
 internal val LocalPaint = staticCompositionLocalOf { LightPaint }
 
 // On the teal panel and over photos the colors are the same in light and dark.
-internal val CallGreen = Color(0xFF17854F)
-private val OnPanelSoft = Color(0xFFB5E3E9)
-internal val Glass = Color(0xFF062026).copy(alpha = .6f)
+internal val CallGreen = AnswerGreen
 internal val Night = Color(0xFF04141A)
 
 /** The part of the screen that Android's own navigation covers. Lists scroll behind it, so nothing ends in a hard line. */
 internal val LocalBelow = staticCompositionLocalOf { 0.dp }
 /** The part that the clock and battery cover. Pictures at the top go behind it, words never do. */
 internal val LocalAbove = staticCompositionLocalOf { 0.dp }
-private val barSpace: Dp
-    @Composable get() = 100.dp + LocalBelow.current
+/** The bar at the bottom, with the space that Android's own navigation takes. */
+private val barHeight: Dp
+    @Composable get() = 66.dp + LocalBelow.current.coerceAtLeast(14.dp)
 
 /** Tells Android whether the clock stands on something light. */
 private val LocalClock = staticCompositionLocalOf<(Boolean) -> Unit> { {} }
@@ -173,7 +170,7 @@ internal fun MainScreen(ui: MainUi, actions: MainActions, darkIcons: (Boolean) -
                 }
             }
             val main = view.tab in listOf("recents", "keypad", "contacts") && view.people?.pickingFor == null
-            if (main && !WindowInsets.isImeVisible) Bar(view.tab, actions, Modifier.align(Alignment.BottomCenter).padding(bottom = LocalBelow.current))
+            if (main && !WindowInsets.isImeVisible) Bar(view.tab, actions, Modifier.align(Alignment.BottomCenter))
             if (view.tab == "keypad" && ui.tip in 1..2) Tip(ui.tip, view.keypad?.speed?.get(2)?.name?.substringBefore(' '), if (ui.tip == 1) ui.keyAt else ui.numberAt, actions)
         }
     }
@@ -182,8 +179,8 @@ internal fun MainScreen(ui: MainUi, actions: MainActions, darkIcons: (Boolean) -
 @Composable
 private fun ReturnToCall(above: Dp, actions: MainActions) {
     ClockOn(!LocalPaint.current.dark)
-    Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = above + 6.dp, bottom = 6.dp).heightIn(min = 54.dp).clip(RoundedCornerShape(20.dp))
-        .background(CallGreen).clickable(role = Role.Button, onClick = actions::returnToCall).padding(horizontal = 20.dp),
+    Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = above + 6.dp, bottom = 6.dp).heightIn(min = 54.dp).clip(CircleShape)
+        .background(CallGreen).clickable(role = Role.Button, onClick = actions::returnToCall).padding(horizontal = 24.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         Icon(painterResource(R.drawable.call_phone_fill), null, Modifier.size(22.dp), tint = Color.White)
         Words("Return to call", 16, Color.White, FontWeight.Bold)
@@ -194,21 +191,18 @@ private fun ReturnToCall(above: Dp, actions: MainActions) {
 private fun Bar(tab: String, actions: MainActions, modifier: Modifier) {
     val paint = LocalPaint.current
     val density = LocalDensity.current
-    CompositionLocalProvider(LocalDensity provides Density(density.density, density.fontScale.coerceAtMost(1.3f))) {
-        Row(modifier.padding(start = 20.dp, end = 20.dp, bottom = 18.dp).widthIn(max = 520.dp).fillMaxWidth()
-            .shadow(if (paint.dark) 14.dp else 10.dp, RoundedCornerShape(28.dp))
-            .background(paint.bar, RoundedCornerShape(28.dp)).border(1.dp, paint.barLine, RoundedCornerShape(28.dp))
-            .height(68.dp).padding(6.dp).selectableGroup(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            for ((id, name, icon) in listOf(Triple("recents", "Calls", R.drawable.ui_clock), Triple("keypad", "Keypad", R.drawable.call_keypad),
-                Triple("contacts", "People", R.drawable.ui_user))) {
-                val chosen = id == tab
-                val ink = if (chosen) paint.onChosen else paint.soft
-                Row(Modifier.weight(if (id == "keypad") 1.2f else 1f).fillMaxHeight().clip(RoundedCornerShape(22.dp))
-                    .background(if (chosen) paint.chosen else Color.Transparent)
-                    .selectable(chosen, role = Role.Tab) { actions.tab(id) }.testTag("tab-$id"),
-                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp, Alignment.CenterHorizontally)) {
-                    Icon(painterResource(icon), null, Modifier.size(20.dp), tint = ink)
-                    Words(name, 14, ink, FontWeight.SemiBold)
+    CompositionLocalProvider(LocalDensity provides Density(density.density, density.fontScale.coerceAtMost(1.4f))) {
+        Box(modifier.fillMaxWidth().height(barHeight).background(paint.bar, RoundedCornerShape(topStart = 34.dp, topEnd = 34.dp)), contentAlignment = Alignment.TopCenter) {
+            Row(Modifier.padding(start = 24.dp, end = 24.dp, top = 6.dp).widthIn(max = 520.dp).fillMaxWidth().height(60.dp).selectableGroup()) {
+                for ((id, name, icon) in listOf(Triple("recents", "Calls", R.drawable.ui_clock), Triple("keypad", "Keypad", R.drawable.call_keypad),
+                    Triple("contacts", "People", R.drawable.ui_user))) {
+                    val chosen = id == tab
+                    val ink = if (chosen) paint.brand else paint.soft
+                    Column(Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(28.dp)).selectable(chosen, role = Role.Tab) { actions.tab(id) }.testTag("tab-$id"),
+                        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterVertically)) {
+                        Icon(painterResource(icon), null, Modifier.size(24.dp), tint = ink)
+                        Words(name, 13, ink, if (chosen) FontWeight.Bold else FontWeight.SemiBold)
+                    }
                 }
             }
         }
@@ -230,37 +224,40 @@ internal fun Words(text: AnnotatedString, size: Int, color: Color, weight: FontW
 }
 
 @Composable
-internal fun Big(text: String, size: Int, color: Color, modifier: Modifier = Modifier, lines: Int = 2) {
-    Text(text, modifier.semantics { heading() }, color = color, fontSize = size.sp, lineHeight = (size * 1.04f).sp, fontWeight = FontWeight.Bold,
-        letterSpacing = (-0.04).em, maxLines = lines, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.displayLarge)
+internal fun Big(text: String, size: Int, color: Color, modifier: Modifier = Modifier, lines: Int = 2, spoken: String? = null) {
+    Text(text, modifier.semantics { heading(); if (spoken != null) contentDescription = spoken }, color = color, fontSize = size.sp, lineHeight = (size * 1.04f).sp, fontWeight = FontWeight.Bold,
+        letterSpacing = (-0.03).em, maxLines = lines, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.displayLarge)
 }
 
 @Composable
-internal fun Heading(text: String, modifier: Modifier = Modifier) = Big(text, 34, LocalPaint.current.text, modifier, 3)
+internal fun Heading(text: String, modifier: Modifier = Modifier) = Big(text, 32, LocalPaint.current.text, modifier, 3)
 
 @Composable
 internal fun Section(text: String, top: Dp = 18.dp) {
-    Words(text, 14, LocalPaint.current.text, FontWeight.Bold, Modifier.padding(top = top, bottom = 2.dp).semantics { heading() })
+    Words(text, 16, LocalPaint.current.text, FontWeight.Bold, Modifier.padding(top = top, bottom = 2.dp).semantics { heading() })
 }
 
 @Composable
 internal fun Line() = HorizontalDivider(color = LocalPaint.current.line)
 
-/** An icon to press. With [back] it stands on its own rounded square. */
+/** An icon to press. With [back] it stands on its own circle. */
 @Composable
 internal fun RoundIcon(@DrawableRes icon: Int, label: String, tint: Color = LocalPaint.current.text, back: Color = Color.Transparent, onClick: () -> Unit) {
-    Box(Modifier.size(48.dp).clip(RoundedCornerShape(17.dp)).background(back).clickable(role = Role.Button, onClick = onClick)
-        .semantics { contentDescription = label }, contentAlignment = Alignment.Center) { Icon(painterResource(icon), null, Modifier.size(23.dp), tint = tint) }
+    Box(Modifier.size(48.dp).clip(CircleShape).background(back).clickable(role = Role.Button, onClick = onClick)
+        .semantics { contentDescription = label }, contentAlignment = Alignment.Center) { Icon(painterResource(icon), null, Modifier.size(24.dp), tint = tint) }
 }
 
 @Composable
-private fun SettingsIcon(actions: MainActions, tint: Color = LocalPaint.current.text, back: Color = LocalPaint.current.tonal) =
-    RoundIcon(R.drawable.ui_settings, "Settings", tint, back) { actions.page("") }
+private fun SettingsIcon(actions: MainActions, tint: Color = LocalPaint.current.text, back: Color = Color.Transparent) =
+    RoundIcon(R.drawable.ui_tune, "Settings", tint, back) { actions.page("") }
+
+/** A tall photo has the face in its upper part. */
+internal val FaceFirst = BiasAlignment(0f, -.64f)
 
 @Composable
 internal fun Avatar(initials: String?, tint: PersonTint, photo: ImageBitmap?, size: Dp) {
-    val shape = RoundedCornerShape(size * .34f)
-    if (photo != null) Image(photo, null, Modifier.size(size).clip(shape), contentScale = ContentScale.Crop)
+    val shape = CircleShape
+    if (photo != null) Image(photo, null, Modifier.size(size).clip(shape), contentScale = ContentScale.Crop, alignment = FaceFirst)
     else Box(Modifier.size(size).background(Color(tint.light), shape), contentAlignment = Alignment.Center) {
         if (initials != null) Text(initials, Modifier.clearAndSetSemantics {}, color = Color(tint.ink), fontWeight = FontWeight.Bold,
             fontSize = with(LocalDensity.current) { (size * .36f).toSp() }, lineHeight = with(LocalDensity.current) { (size * .44f).toSp() },
@@ -275,44 +272,36 @@ private fun marked(text: String, range: IntRange?): AnnotatedString {
     return buildAnnotatedString {
         append(text)
         if (range != null && range.first >= 0 && range.last < text.length)
-            addStyle(SpanStyle(color = brand, fontWeight = FontWeight.Bold, textDecoration = TextDecoration.Underline), range.first, range.last + 1)
+            addStyle(SpanStyle(color = brand, fontWeight = FontWeight.Bold), range.first, range.last + 1)
     }
 }
 
-/** [letter] stands beside the first person of each letter. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun PersonRow(person: PersonLine, height: Dp, onOpen: () -> Unit, onMore: (() -> Unit)?, onCall: (() -> Unit)?, letter: String? = null, letters: Boolean = false) {
+private fun PersonRow(person: PersonLine, onOpen: () -> Unit, onMore: (() -> Unit)?) {
     val paint = LocalPaint.current
-    Row(Modifier.fillMaxWidth().heightIn(min = height), verticalAlignment = Alignment.CenterVertically) {
-        if (letters) Box(Modifier.width(33.dp)) {
-            if (letter != null) Words(letter, 19, paint.brand, FontWeight.Bold, Modifier.semantics { heading() })
+    Row(Modifier.fillMaxWidth().heightIn(min = 68.dp).clip(RoundedCornerShape(34.dp)).combinedClickable(role = Role.Button, onClick = onOpen,
+        onLongClickLabel = if (onMore != null) "More" else null, onLongClick = onMore).padding(vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+        Avatar(person.initials, person.tint, person.photo, 50.dp)
+        Column(Modifier.weight(1f)) {
+            Words(marked(person.name, person.nameMark), 18, paint.text, FontWeight.SemiBold)
+            if (person.detail.isNotBlank()) Words(marked(person.detail, person.detailMark), 15, paint.soft)
         }
-        Row(Modifier.weight(1f).clip(RoundedCornerShape(18.dp)).combinedClickable(role = Role.Button, onClick = onOpen,
-            onLongClickLabel = if (onMore != null) "More" else null, onLongClick = onMore).padding(vertical = 7.dp),
-            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(13.dp)) {
-            Avatar(person.initials, person.tint, person.photo, 48.dp)
-            Column(Modifier.weight(1f)) {
-                Words(marked(person.name, person.nameMark), 17, paint.text, FontWeight.SemiBold)
-                if (person.detail.isNotBlank()) Words(marked(person.detail, person.detailMark), 14, paint.soft)
-            }
-        }
-        if (onCall != null && person.callable) RoundIcon(R.drawable.call_phone_fill, "Call ${person.name}", paint.brand, onClick = onCall)
     }
 }
 
 @Composable
-private fun SearchField(text: String, hint: String, onText: (String) -> Unit, focus: Boolean = false, onClose: (() -> Unit)? = null) {
+private fun SearchField(text: String, hint: String, onText: (String) -> Unit, focus: Boolean = false, shown: String = hint, onClose: (() -> Unit)? = null) {
     val paint = LocalPaint.current
     val asked = remember { FocusRequester() }
     if (focus) LaunchedEffect(Unit) { asked.requestFocus() }
-    Row(Modifier.fillMaxWidth().padding(top = 12.dp).heightIn(min = 52.dp).background(paint.tonal, RoundedCornerShape(20.dp))
-        .padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        Icon(painterResource(R.drawable.ui_search), null, Modifier.size(20.dp), tint = paint.soft)
-        Box(Modifier.weight(1f).padding(horizontal = 12.dp), contentAlignment = Alignment.CenterStart) {
-            if (text.isEmpty()) Words(hint, 16, paint.soft, modifier = Modifier.clearAndSetSemantics {})
+    Row(Modifier.fillMaxWidth().padding(top = 12.dp).heightIn(min = 54.dp).background(paint.tonal, RoundedCornerShape(27.dp))
+        .padding(start = 22.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.weight(1f).padding(end = 12.dp), contentAlignment = Alignment.CenterStart) {
+            if (text.isEmpty()) Words(shown, 17, paint.soft, modifier = Modifier.clearAndSetSemantics {})
             BasicTextField(text, { onText(it.take(120)) }, Modifier.fillMaxWidth().focusRequester(asked).semantics { contentDescription = hint },
-                textStyle = MaterialTheme.typography.bodyLarge.copy(color = paint.text, fontSize = 16.sp), singleLine = true,
+                textStyle = MaterialTheme.typography.bodyLarge.copy(color = paint.text, fontSize = 17.sp), singleLine = true,
                 cursorBrush = SolidColor(paint.brand), keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search))
         }
         if (text.isNotEmpty() || onClose != null) RoundIcon(R.drawable.ui_close, if (text.isNotEmpty()) "Clear search" else "Close search", paint.soft) {
@@ -324,20 +313,20 @@ private fun SearchField(text: String, hint: String, onText: (String) -> Unit, fo
 @Composable
 internal fun Filled(text: String, soft: Boolean = false, @DrawableRes icon: Int? = null, onClick: () -> Unit) {
     val paint = LocalPaint.current
-    Row(Modifier.heightIn(min = 56.dp).clip(RoundedCornerShape(21.dp)).background(if (soft) paint.tonal else paint.brand)
+    Row(Modifier.heightIn(min = 56.dp).clip(CircleShape).background(if (soft) paint.chosen else paint.brand)
         .clickable(role = Role.Button, onClick = onClick).padding(horizontal = 26.dp), verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        if (icon != null) Icon(painterResource(icon), null, Modifier.size(20.dp), tint = if (soft) paint.brand else paint.onBrand)
-        Words(text, 16, if (soft) paint.text else paint.onBrand, FontWeight.Bold)
+        if (icon != null) Icon(painterResource(icon), null, Modifier.size(20.dp), tint = if (soft) paint.onChosen else paint.onBrand)
+        Words(text, 17, if (soft) paint.onChosen else paint.onBrand, FontWeight.Bold)
     }
 }
 
 @Composable
 internal fun Quiet(text: String, color: Color = LocalPaint.current.brand, @DrawableRes icon: Int? = null, onClick: () -> Unit) {
-    Row(Modifier.heightIn(min = 52.dp).clip(RoundedCornerShape(16.dp)).clickable(role = Role.Button, onClick = onClick).padding(horizontal = 4.dp),
+    Row(Modifier.heightIn(min = 52.dp).clip(CircleShape).clickable(role = Role.Button, onClick = onClick).padding(horizontal = 4.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         if (icon != null) Icon(painterResource(icon), null, Modifier.size(20.dp), tint = color)
-        Words(text, 16, color, FontWeight.SemiBold, lines = 2)
+        Words(text, 17, color, FontWeight.Bold, lines = 2)
     }
 }
 
@@ -364,42 +353,41 @@ internal fun AppIconArt(size: Dp = 156.dp) {
 @Composable
 internal fun IconArt(@DrawableRes icon: Int) {
     val paint = LocalPaint.current
-    Box(Modifier.size(128.dp).background(paint.chosen, RoundedCornerShape(44.dp)), contentAlignment = Alignment.Center) {
+    Box(Modifier.size(128.dp).background(paint.chosen, CircleShape), contentAlignment = Alignment.Center) {
         Icon(painterResource(icon), null, Modifier.size(56.dp), tint = paint.onChosen)
     }
 }
 
-/** The two large buttons under a person: one to call, one to write. */
+/** The two large buttons under a person: one to call, one to write. [ground] is what they stand on. */
 @Composable
-private fun CallAndMessage(call: String, spoken: String, onCall: () -> Unit, onMessage: () -> Unit, message: Boolean = true) {
+private fun CallAndMessage(call: String, spoken: String, ground: Color, onDark: Boolean, onCall: () -> Unit, onMessage: () -> Unit, green: Boolean = false) {
     // Side by side while the words fit, below each other with large text.
     val stacked = LocalDensity.current.fontScale >= 1.5f
     val first: @Composable (Modifier) -> Unit = { modifier ->
-        Row(modifier.heightIn(min = 56.dp).clip(RoundedCornerShape(21.dp)).background(Color.White).clickable(role = Role.Button, onClick = onCall)
+        Row(modifier.heightIn(min = 54.dp).clip(CircleShape).background(if (green) AnswerGreen else Color.White).clickable(role = Role.Button, onClick = onCall)
             .semantics { contentDescription = spoken }.padding(horizontal = 14.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally)) {
-            Icon(painterResource(R.drawable.call_phone_fill), null, Modifier.size(21.dp), tint = Color(0xFF147A48))
-            Words(call, 17, Color(0xFF0C2024), FontWeight.Bold)
+            val ink = if (green) Color.White else if (onDark) lerp(ground, Color.Black, .2f) else Color(0xFF0C2024)
+            Icon(painterResource(R.drawable.call_phone_fill), null, Modifier.size(22.dp), tint = ink)
+            Words(call, 18, ink, FontWeight.Bold)
         }
     }
     val second: @Composable (Modifier) -> Unit = { modifier ->
-        Row(modifier.heightIn(min = 56.dp).clip(RoundedCornerShape(21.dp)).background(Glass).background(Color.White.copy(alpha = .12f))
-            .clickable(role = Role.Button, onClick = onMessage).padding(horizontal = 20.dp),
+        // On a photo the button needs a ground of its own.
+        val ink = if (onDark) Color.White else LocalGroundInk.current
+        Row(modifier.heightIn(min = 54.dp).clip(CircleShape).background(if (onDark) lerp(ground, Color.White, .16f).copy(alpha = .88f) else ink.copy(alpha = .15f))
+            .clickable(role = Role.Button, onClick = onMessage).padding(horizontal = 14.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp, Alignment.CenterHorizontally)) {
-            Icon(painterResource(R.drawable.ui_message), null, Modifier.size(20.dp), tint = Color.White)
-            Words("Message", 16, Color.White, FontWeight.SemiBold)
+            Icon(painterResource(R.drawable.ui_message), null, Modifier.size(22.dp), tint = ink)
+            Words("Message", 18, ink, FontWeight.Bold)
         }
     }
-    if (stacked) Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { first(Modifier.fillMaxWidth()); if (message) second(Modifier.fillMaxWidth()) }
-    else Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) { first(Modifier.weight(1f)); if (message) second(Modifier) }
+    if (stacked) Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { first(Modifier.fillMaxWidth()); second(Modifier.fillMaxWidth()) }
+    else Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { first(Modifier.weight(if (green) 1.35f else 1f)); second(Modifier.weight(1f)) }
 }
 
-/** How long a call took, as a bar. An hour and more fill it. */
-@Composable
-private fun LengthBar(seconds: Long) {
-    if (seconds <= 0) return
-    Box(Modifier.width((seconds / 60f * 1.75f).coerceIn(6f, 105f).dp).height(6.dp).background(LocalPaint.current.brand, CircleShape))
-}
+/** The text color on the person's own color, for the button that stands on it. */
+private val LocalGroundInk = staticCompositionLocalOf { Color.White }
 
 /** Large areas in a person's color match the call screen: light by day, deep by night, and gray for nobody known. */
 internal fun groundOf(tint: PersonTint, dark: Boolean): Color =
@@ -414,7 +402,7 @@ internal fun LetterArt(initials: String?, tint: PersonTint, modifier: Modifier) 
     val dark = LocalPaint.current.dark
     BoxWithConstraints(modifier.background(groundOf(tint, dark)).clipToBounds(), contentAlignment = Alignment.CenterEnd) {
         val letter = onGround(tint, dark).copy(alpha = .12f)
-        val height = maxHeight
+        val height = minOf(maxHeight, maxWidth * 1.25f)
         if (initials.isNullOrBlank()) Canvas(Modifier.fillMaxSize()) {
             val middle = Offset(size.width * .74f, size.height * .4f)
             val head = minOf(size.height * .21f, size.width * .24f)
@@ -422,7 +410,7 @@ internal fun LetterArt(initials: String?, tint: PersonTint, modifier: Modifier) 
             drawCircle(figure, head, middle)
             drawCircle(figure, head * 2.3f, Offset(middle.x, middle.y + head * 3.65f))
         }
-        else Text(initials.take(1), Modifier.clearAndSetSemantics {}.wrapContentSize(unbounded = true).offset(x = 10.dp), color = letter, fontWeight = FontWeight.Bold,
+        else Text(initials.take(1), Modifier.clearAndSetSemantics {}.wrapContentSize(unbounded = true).offset(x = if (maxWidth < 200.dp) 0.dp else 10.dp), color = letter, fontWeight = FontWeight.Bold,
             fontSize = with(LocalDensity.current) { (height * 1.15f).toSp() }, lineHeight = with(LocalDensity.current) { (height * 1.15f).toSp() },
             style = MaterialTheme.typography.displayLarge, maxLines = 1, softWrap = false)
     }
@@ -430,34 +418,54 @@ internal fun LetterArt(initials: String?, tint: PersonTint, modifier: Modifier) 
 
 // Keypad
 
+internal val PhoneKeys = listOf("1" to "", "2" to "ABC", "3" to "DEF", "4" to "GHI", "5" to "JKL", "6" to "MNO", "7" to "PQRS", "8" to "TUV", "9" to "WXYZ",
+    "*" to "", "0" to "+", "#" to "")
+
+/** A digit with its letters, without a box around it. The same on the keypad and during a call. */
+@Composable
+internal fun KeyFace(digit: String, letters: String, height: Dp, ink: Color, soft: Color) {
+    // Keys have a fixed height, so their text does not grow past it.
+    val size = with(LocalDensity.current) { (height * .44f).coerceIn(20.dp, 38.dp).toSp() }
+    val under = with(LocalDensity.current) { (height * .15f).coerceIn(9.dp, 13.dp).toSp() }
+    Column(Modifier.clearAndSetSemantics {}, horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(digit, color = ink, fontSize = size, lineHeight = size, fontWeight = FontWeight.Medium, maxLines = 1, style = MaterialTheme.typography.displayLarge.copy(letterSpacing = 0.em))
+        // An empty line keeps every digit at the same height.
+        Text(letters.ifEmpty { " " }, color = soft, fontSize = under, lineHeight = under * 1.25f, fontWeight = FontWeight.Bold, letterSpacing = .08.em, maxLines = 1, style = MaterialTheme.typography.bodyLarge)
+    }
+}
+
 @Composable
 private fun Keypad(view: KeypadView, ui: MainUi, actions: MainActions) {
     val density = LocalDensity.current
-    val paint = LocalPaint.current
     val above = LocalAbove.current
-    val below = LocalBelow.current
-    ClockOn(!paint.dark)
+    ClockOn(!LocalPaint.current.dark)
     // The digits are already large. Without this limit very large text would push Call off a small screen.
     CompositionLocalProvider(LocalDensity provides Density(density.density, density.fontScale.coerceAtMost(1.5f))) {
-        BoxWithConstraints(Modifier.fillMaxSize()) {
-            val room = maxHeight - above - below
+        BoxWithConstraints(Modifier.fillMaxSize().padding(top = above, bottom = barHeight)) {
+            val room = maxHeight
             if (maxWidth > maxHeight) Row(Modifier.fillMaxSize()) {
-                Column(Modifier.weight(1f).fillMaxHeight().padding(start = 20.dp, end = 20.dp, top = above + 4.dp, bottom = barSpace)) {
-                    Number(ui, actions)
-                    BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) { Suggestions(view, ui, actions, maxHeight) }
+                Column(Modifier.weight(1f).fillMaxHeight()) { Number(ui, false, actions); BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) { Suggestions(view, ui, actions, maxHeight) } }
+                Column(Modifier.weight(1f).fillMaxHeight(), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Keys(view, ui, actions, ((room - 72.dp) / 4).coerceIn(34.dp, 88.dp))
+                    Spacer(Modifier.weight(1f))
+                    CallRow(view, ui, actions, 60.dp)
                 }
-                Panel(view, ui, actions, ((room - 190.dp) / 4).coerceIn(34.dp, 76.dp), RoundedCornerShape(topStart = 34.dp), Modifier.weight(1f).fillMaxHeight(), above)
             } else {
-                // What the panel holds besides its keys: its edges, the row with Call, and the bar.
-                val rest = 205.dp
-                val wanted = when { room >= 740.dp -> 280.dp; room >= 640.dp -> 205.dp; else -> 135.dp }
-                val key = ((room - wanted - rest) / 4).coerceIn(40.dp, 76.dp)
-                Column(Modifier.fillMaxSize()) {
-                    Column(Modifier.fillMaxWidth().weight(1f).padding(start = 20.dp, end = 20.dp, top = above + 4.dp)) {
-                        Number(ui, actions)
+                // As drawn: the number and the people on top, the keys below them, and Call within reach of a thumb.
+                val call = if (room < 560.dp) 62.dp else 74.dp
+                val top = when { room >= 660.dp -> 206.dp; room >= 560.dp -> 164.dp; else -> 116.dp }
+                val key = ((room - top - call - 30.dp) / 4).coerceIn(44.dp, 90.dp)
+                Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
+                    val typed = ui.draft.text.isNotEmpty() && top > 200.dp
+                    Column(Modifier.fillMaxWidth().height(top)) {
+                        Number(ui, typed, actions)
                         BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) { Suggestions(view, ui, actions, maxHeight) }
                     }
-                    Panel(view, ui, actions, key, RoundedCornerShape(topStart = 36.dp, topEnd = 36.dp), Modifier.fillMaxWidth())
+                    Spacer(Modifier.weight(.5f))
+                    Keys(view, ui, actions, key)
+                    Spacer(Modifier.weight(.5f).heightIn(min = 6.dp))
+                    CallRow(view, ui, actions, call)
+                    Spacer(Modifier.height(18.dp))
                 }
             }
         }
@@ -465,105 +473,23 @@ private fun Keypad(view: KeypadView, ui: MainUi, actions: MainActions) {
 }
 
 @Composable
-private fun Panel(view: KeypadView, ui: MainUi, actions: MainActions, key: Dp, shape: RoundedCornerShape, modifier: Modifier, above: Dp = 0.dp) {
-    val paint = LocalPaint.current
-    Column(modifier.clip(shape).background(paint.panel).padding(start = 20.dp, end = 20.dp, top = above + 18.dp, bottom = barSpace)) {
-        Column(Modifier.fillMaxWidth().widthIn(max = 480.dp).align(Alignment.CenterHorizontally).clip(RoundedCornerShape(26.dp)), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            listOf("1" to "", "2" to "ABC", "3" to "DEF", "4" to "GHI", "5" to "JKL", "6" to "MNO", "7" to "PQRS", "8" to "TUV", "9" to "WXYZ",
-                "*" to "", "0" to "+", "#" to "").chunked(3).forEach { row ->
-                Row(Modifier.fillMaxWidth().height(key), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-                    row.forEach { (digit, letters) ->
-                        val slot = digit.toInt10()?.takeIf { it in 2..9 }
-                        Key(digit, letters, slot?.let { view.speed[it] }, key < 54.dp, Modifier.weight(1f).then(if (slot == 2) Modifier.onGloballyPositioned { ui.keyAt = it.boundsInRoot() } else Modifier), {
-                            ui.type(digit); actions.typed()
-                        }, when {
-                            digit == "0" -> ({ ui.type("+"); actions.typed() })
-                            digit == "1" -> actions::voicemail
-                            slot != null && view.speed[slot] != null -> ({ actions.speedKey(slot) })
-                            else -> null
-                        })
-                    }
+private fun Keys(view: KeypadView, ui: MainUi, actions: MainActions, height: Dp) {
+    Column(Modifier.padding(horizontal = 26.dp).widthIn(max = 440.dp).fillMaxWidth()) {
+        PhoneKeys.chunked(3).forEach { row ->
+            Row(Modifier.fillMaxWidth().height(height)) {
+                row.forEach { (digit, letters) ->
+                    val slot = digit.toInt10()?.takeIf { it in 2..9 }
+                    Key(digit, letters, slot?.let { view.speed[it] }, height, Modifier.weight(1f).then(if (slot == 2) Modifier.onGloballyPositioned { ui.keyAt = it.boundsInRoot() } else Modifier), {
+                        ui.type(digit); actions.typed()
+                    }, when {
+                        digit == "0" -> ({ ui.type("+"); actions.typed() })
+                        digit == "1" -> actions::voicemail
+                        slot != null && view.speed[slot] != null -> ({ actions.speedKey(slot) })
+                        else -> null
+                    })
                 }
             }
         }
-        CallRow(ui, actions, if (key < 50.dp) 54.dp else 64.dp)
-    }
-}
-
-@Composable
-private fun Suggestions(view: KeypadView, ui: MainUi, actions: MainActions, room: Dp) {
-    val paint = LocalPaint.current
-    val scale = LocalDensity.current.fontScale
-    if (ui.draft.text.isNotEmpty()) {
-        // Show as many people as fit whole, never half a row.
-        val row = if (scale > 1.15f) 74.dp else 64.dp
-        Column(Modifier.fillMaxWidth()) {
-            view.matches.take((room / row).toInt().coerceIn(1, 3)).forEach { person ->
-                PersonRow(person, row, { actions.useMatch(person.id) }, null, { actions.callPerson(person.id) })
-            }
-        }
-        return
-    }
-    val tile = room - 58.dp
-    when {
-        view.favorites.isEmpty() -> if (room >= 90.dp) Words("People you mark as a favorite show up here. Open someone and press the star.", 15, paint.soft,
-            modifier = Modifier.padding(top = 14.dp), lines = 3)
-        tile >= 60.dp -> Column {
-            Section("Favorites", 12.dp)
-            Box(Modifier.padding(top = 6.dp)) { Portraits(view.favorites, tile.coerceAtMost(140.dp), true, actions) }
-        }
-        room >= 64.dp -> Box(Modifier.padding(top = 4.dp)) { Portraits(view.favorites, room - 12.dp, true, actions) }
-    }
-}
-
-/** People as pictures, edge to edge. [rounded] closes the strip with round ends. */
-@Composable
-private fun Portraits(people: List<PersonLine>, height: Dp, rounded: Boolean, actions: MainActions) {
-    val dark = LocalPaint.current.dark
-    BoxWithConstraints(Modifier.fillMaxWidth()) {
-        val few = people.size <= 4
-        val width = if (rounded && few) (maxWidth - 3.dp * (people.size - 1)) / people.size.coerceAtLeast(3) else (height * .72f).coerceAtLeast(84.dp)
-        LazyRow(Modifier.fillMaxWidth().then(if (rounded) Modifier.clip(RoundedCornerShape(24.dp)) else Modifier), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-            items(people.size) { index ->
-                val person = people[index]
-                Box(Modifier.width(width).height(height).background(groundOf(person.tint, dark)).clickable(role = Role.Button) { actions.callPerson(person.id) }
-                    .semantics { contentDescription = "Call ${person.name}" }) {
-                    if (person.photo != null) {
-                        Image(person.photo, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop, alignment = BiasAlignment(0f, -.4f))
-                        Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().fillMaxHeight(.46f).background(Brush.verticalGradient(
-                            0f to Color.Transparent, .55f to Night.copy(alpha = .66f), 1f to Night.copy(alpha = .86f))))
-                    } else LetterArt(person.initials, person.tint, Modifier.fillMaxSize())
-                    Words(person.name.substringBefore(' '), 15, if (person.photo != null) Color.White else onGround(person.tint, dark), FontWeight.Bold,
-                        Modifier.align(Alignment.BottomStart).padding(horizontal = 11.dp, vertical = 8.dp).clearAndSetSemantics {})
-                }
-            }
-        }
-    }
-}
-
-/** The number stays a real text field: paste, a cursor and a connected keyboard work. Only the on-screen keyboard is held back. */
-@OptIn(ExperimentalComposeUiApi::class)
-@Composable
-private fun Number(ui: MainUi, actions: MainActions) {
-    val paint = LocalPaint.current
-    val typed = ui.draft.text
-    Row(Modifier.fillMaxWidth().height(60.dp), verticalAlignment = Alignment.CenterVertically) {
-        BoxWithConstraints(Modifier.weight(1f).padding(end = 10.dp).onGloballyPositioned { ui.numberAt = it.boundsInRoot().inflate(6f) }, contentAlignment = Alignment.CenterStart) {
-            val scale = LocalDensity.current.fontScale
-            val size = (maxWidth.value / scale / (typed.length.coerceAtLeast(1) * .62f)).coerceIn(18f, 50f / scale.coerceAtLeast(1f))
-            if (typed.isEmpty()) Text("Name or number", color = paint.soft, fontSize = (30 / scale.coerceAtLeast(1f)).sp, fontWeight = FontWeight.Bold,
-                letterSpacing = (-0.035).em, maxLines = 1, style = MaterialTheme.typography.displayLarge)
-            InterceptPlatformTextInput({ _, _ -> awaitCancellation() }) {
-                BasicTextField(ui.draft, { next -> ui.draft = next.copy(text = next.text.replace("\n", "").take(120)); actions.typed() },
-                    Modifier.fillMaxWidth().semantics { contentDescription = "Phone number" }, singleLine = true, cursorBrush = SolidColor(paint.brand),
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone, imeAction = ImeAction.Go),
-                    keyboardActions = KeyboardActions(onGo = { actions.call() }),
-                    textStyle = MaterialTheme.typography.displayLarge.copy(color = paint.text, fontSize = size.sp, lineHeight = (size * 1.15f).sp,
-                        fontWeight = FontWeight.Bold, letterSpacing = (-0.035).em, fontFeatureSettings = "tnum"))
-            }
-        }
-        if (typed.isEmpty()) SettingsIcon(actions)
-        else RoundIcon(R.drawable.call_user_plus, "Save as a new contact", back = paint.tonal) { actions.saveTyped() }
     }
 }
 
@@ -571,7 +497,8 @@ private fun String.toInt10(): Int? = singleOrNull()?.takeIf { it in '0'..'9' }?.
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun Key(digit: String, letters: String, held: PersonLine?, low: Boolean, modifier: Modifier, onPress: () -> Unit, onHold: (() -> Unit)?) {
+private fun Key(digit: String, letters: String, held: PersonLine?, height: Dp, modifier: Modifier, onPress: () -> Unit, onHold: (() -> Unit)?) {
+    val paint = LocalPaint.current
     val spoken = when {
         digit == "0" -> "Zero. Hold for plus"
         digit == "1" -> "1. Hold for voicemail"
@@ -580,53 +507,134 @@ private fun Key(digit: String, letters: String, held: PersonLine?, low: Boolean,
         held != null -> "$digit, $letters. Hold for ${held.name}"
         else -> "$digit, $letters"
     }
-    Box(modifier.fillMaxHeight().background(LocalPaint.current.key).combinedClickable(role = Role.Button, onClick = onPress,
+    Box(modifier.fillMaxHeight().padding(vertical = if (height > 80.dp) 4.dp else 1.dp).clip(RoundedCornerShape(height / 2)).combinedClickable(role = Role.Button, onClick = onPress,
         onLongClickLabel = when { digit == "0" -> "Plus"; digit == "1" -> "Voicemail"; held != null -> "Bring up ${held.name}"; else -> null }, onLongClick = onHold)
-        .semantics { contentDescription = spoken }, contentAlignment = Alignment.Center) {
-        // Keys have a fixed height, so their text does not grow past it.
-        val density = LocalDensity.current
-        CompositionLocalProvider(LocalDensity provides Density(density.density, density.fontScale.coerceAtMost(if (low) 1f else 1.2f))) {
-            Column(Modifier.clearAndSetSemantics {}, horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(digit, color = Color.White, fontSize = if (low) 25.sp else 31.sp, lineHeight = if (low) 27.sp else 34.sp, fontWeight = FontWeight.Medium,
-                    letterSpacing = (-0.02).em, style = MaterialTheme.typography.displayLarge)
-                if (digit == "1") Icon(painterResource(R.drawable.ui_voicemail), null, Modifier.size(if (low) 13.dp else 16.dp), tint = OnPanelSoft)
-                else if (letters.isNotEmpty()) Text(letters, color = OnPanelSoft, fontSize = if (low) 10.sp else 12.sp, lineHeight = if (low) 12.sp else 15.sp,
-                    fontWeight = FontWeight.SemiBold, letterSpacing = .09.em, style = MaterialTheme.typography.bodyLarge)
+        .semantics { contentDescription = spoken }, contentAlignment = Alignment.Center) { KeyFace(digit, letters, height, paint.text, paint.brand) }
+}
+
+/** What stands between the number and the keys: the favorites, or whoever fits what was typed. */
+@Composable
+private fun Suggestions(view: KeypadView, ui: MainUi, actions: MainActions, room: Dp) {
+    val paint = LocalPaint.current
+    val face = minOf(if (ui.draft.text.isEmpty()) room - 48.dp else room - 14.dp, if (ui.draft.text.isEmpty()) 80.dp else 60.dp)
+    if (ui.draft.text.isNotEmpty()) {
+        if (face < 34.dp) return
+        when {
+            view.matches.isEmpty() -> if (ui.draft.text.count(Char::isDigit) >= 3) Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { NewPerson(face, actions) }
+            view.matches.size == 1 -> Box(Modifier.fillMaxSize().padding(horizontal = 16.dp), contentAlignment = Alignment.Center) { Match(view.matches.single(), face, actions) }
+            else -> LazyRow(Modifier.fillMaxSize(), contentPadding = PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(18.dp), verticalAlignment = Alignment.CenterVertically) {
+                items(view.matches.size) { Match(view.matches[it], face, actions) }
             }
         }
-        if (held != null) Box(Modifier.align(Alignment.TopEnd).padding(if (low) 5.dp else 10.dp)) { Avatar(held.initials?.take(1), held.tint, held.photo, if (low) 20.dp else 24.dp) }
+        return
+    }
+    if (view.favorites.isEmpty()) {
+        if (room >= 76.dp) Words("People you mark as a favorite show up here. Open someone and press the star.", 16, paint.soft,
+            modifier = Modifier.padding(start = 24.dp, end = 24.dp, top = 14.dp), lines = 3)
+        return
+    }
+    if (face < 34.dp) return
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        // Four fill the width. More of them can be pushed aside.
+        val each = ((maxWidth - 32.dp) / view.favorites.size.coerceIn(4, if (maxWidth > 440.dp) 6 else 4)).coerceIn(72.dp, 124.dp)
+        LazyRow(Modifier.fillMaxWidth().padding(top = 10.dp), contentPadding = PaddingValues(horizontal = 16.dp)) {
+            items(view.favorites.size) { index ->
+                val person = view.favorites[index]
+                Column(Modifier.width(each).clip(RoundedCornerShape(30.dp)).clickable(role = Role.Button) { actions.callPerson(person.id) }.semantics { contentDescription = "Call ${person.name}" },
+                    horizontalAlignment = Alignment.CenterHorizontally) {
+                    Avatar(person.initials, person.tint, person.photo, minOf(face, each - 6.dp))
+                    Words(person.name.substringBefore(' '), 15, paint.text, FontWeight.SemiBold, Modifier.padding(top = 6.dp, bottom = 4.dp).clearAndSetSemantics {})
+                }
+            }
+        }
     }
 }
 
 @Composable
-private fun PanelButton(@DrawableRes icon: Int, text: String, spoken: String, height: Dp, modifier: Modifier = Modifier, onClick: () -> Unit) {
-    Column(modifier.width(84.dp).height(height).clip(RoundedCornerShape(24.dp)).background(LocalPaint.current.key).clickable(role = Role.Button, onClick = onClick)
-        .semantics { contentDescription = spoken }, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically)) {
-        Icon(painterResource(icon), null, Modifier.size(21.dp), tint = Color.White)
-        val density = LocalDensity.current
-        CompositionLocalProvider(LocalDensity provides Density(density.density, density.fontScale.coerceAtMost(1.15f))) {
-            Words(text, 13, Color.White, FontWeight.SemiBold, Modifier.clearAndSetSemantics {})
+private fun Match(person: PersonLine, face: Dp, actions: MainActions) {
+    val paint = LocalPaint.current
+    Row(Modifier.clip(CircleShape).clickable(role = Role.Button) { actions.useMatch(person.id) }.padding(end = 20.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+        Avatar(person.initials, person.tint, person.photo, face)
+        Column {
+            Words(marked(person.name, person.nameMark), if (face < 50.dp) 17 else 20, paint.text, FontWeight.SemiBold)
+            if (person.detail.isNotBlank()) Words(marked(person.detail, person.detailMark), 16, paint.soft)
         }
+    }
+}
+
+@Composable
+private fun NewPerson(face: Dp, actions: MainActions) {
+    val paint = LocalPaint.current
+    Row(Modifier.clip(CircleShape).clickable(role = Role.Button, onClick = actions::saveTyped).semantics(mergeDescendants = true) {}.padding(end = 20.dp), verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+        Box(Modifier.size(face).background(paint.tonal, CircleShape), contentAlignment = Alignment.Center) { Icon(painterResource(R.drawable.call_user_plus), null, Modifier.size(face * .44f), tint = paint.brand) }
+        Words("Save as a new contact", 17, paint.text, FontWeight.SemiBold)
+    }
+}
+
+/**
+ * The number stays a real text field: paste, a cursor and a connected keyboard work. Only the on-screen keyboard is held back.
+ * With [lower] it stands in the middle under the settings button, as drawn. It is the same field in both places, so the cursor stays.
+ */
+@OptIn(ExperimentalComposeUiApi::class)
+@Composable
+private fun Number(ui: MainUi, lower: Boolean, actions: MainActions) {
+    val paint = LocalPaint.current
+    val typed = ui.draft.text
+    Box(Modifier.fillMaxWidth().height(if (lower) 112.dp else 58.dp)) {
+        BoxWithConstraints(Modifier.align(if (lower) Alignment.BottomCenter else Alignment.TopStart).padding(start = if (lower) 20.dp else 24.dp, end = if (lower) 20.dp else 70.dp, top = if (lower) 0.dp else 4.dp).fillMaxWidth().height(54.dp)
+            .onGloballyPositioned { ui.numberAt = it.boundsInRoot().inflate(6f) }, contentAlignment = if (lower) Alignment.Center else Alignment.CenterStart) {
+            val scale = LocalDensity.current.fontScale
+            val size = (maxWidth.value / scale / (typed.length.coerceAtLeast(1) * .6f)).coerceIn(18f, 48f / scale.coerceAtLeast(1f))
+            if (typed.isEmpty()) Text("Name or number", color = paint.soft, fontSize = (30 / scale.coerceAtLeast(1f)).sp, fontWeight = FontWeight.SemiBold,
+                letterSpacing = (-0.03).em, maxLines = 1, style = MaterialTheme.typography.displayLarge)
+            InterceptPlatformTextInput({ _, _ -> awaitCancellation() }) {
+                BasicTextField(ui.draft, { next -> ui.draft = next.copy(text = next.text.replace("\n", "").take(120)); actions.typed() },
+                    Modifier.fillMaxWidth().semantics { contentDescription = "Phone number" }, singleLine = true, cursorBrush = SolidColor(paint.brand),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone, imeAction = ImeAction.Go),
+                    keyboardActions = KeyboardActions(onGo = { actions.call() }),
+                    textStyle = MaterialTheme.typography.displayLarge.copy(color = paint.text, fontSize = size.sp, lineHeight = (size * 1.12f).sp, textAlign = if (lower) TextAlign.Center else TextAlign.Start,
+                        fontWeight = FontWeight.Medium, letterSpacing = (-0.02).em, fontFeatureSettings = "tnum"))
+            }
+        }
+        Box(Modifier.align(Alignment.TopEnd).padding(end = 14.dp, top = 4.dp)) { SettingsIcon(actions) }
+    }
+}
+
+@Composable
+private fun Beside(@DrawableRes icon: Int, text: String, spoken: String, onClick: () -> Unit) {
+    val paint = LocalPaint.current
+    val density = LocalDensity.current
+    Column(Modifier.width(74.dp).heightIn(min = 60.dp).clip(RoundedCornerShape(26.dp)).clickable(role = Role.Button, onClick = onClick).semantics { contentDescription = spoken },
+        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterVertically)) {
+        Icon(painterResource(icon), null, Modifier.size(24.dp), tint = paint.soft)
+        CompositionLocalProvider(LocalDensity provides Density(density.density, density.fontScale.coerceAtMost(1.15f))) { Words(text, 13, paint.soft, FontWeight.SemiBold, Modifier.clearAndSetSemantics {}) }
     }
 }
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun ColumnScope.CallRow(ui: MainUi, actions: MainActions, height: Dp) {
-    Row(Modifier.fillMaxWidth().widthIn(max = 480.dp).align(Alignment.CenterHorizontally).padding(top = 14.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        PanelButton(R.drawable.ui_card_sim, "SIM", "Call using SIM", height, onClick = actions::chooseSim)
-        Row(Modifier.weight(1f).height(height).clip(RoundedCornerShape(24.dp)).background(CallGreen).clickable(role = Role.Button, onClick = actions::call)
-            .semantics { contentDescription = "Place phone call" }, verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally)) {
-            Icon(painterResource(R.drawable.call_phone_fill), null, Modifier.size(24.dp), tint = Color.White)
-            Words("Call", 19, Color.White, FontWeight.Bold, Modifier.clearAndSetSemantics {})
+private fun CallRow(view: KeypadView, ui: MainUi, actions: MainActions, height: Dp) {
+    val paint = LocalPaint.current
+    val empty = ui.draft.text.isEmpty()
+    val person = view.direct.takeIf { !empty }
+    Row(Modifier.padding(horizontal = 14.dp).widthIn(max = 460.dp).fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+        Beside(R.drawable.ui_voicemail, "Voicemail", "Voicemail", actions::voicemail)
+        // Names the person it will call. Nobody has to read a number to know who that is.
+        Row(Modifier.weight(1f).widthIn(max = 236.dp).height(height).clip(CircleShape).background(AnswerGreen).combinedClickable(role = Role.Button,
+            onClick = { if (person != null) actions.callPerson(person.id) else actions.call() }, onLongClickLabel = if (empty) null else "Choose a SIM", onLongClick = if (empty) null else actions::chooseSim)
+            .semantics { contentDescription = if (person != null) "Call ${person.name}" else "Place phone call" }.padding(start = if (person != null) 7.dp else 16.dp, end = 16.dp), verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp, if (person != null) Alignment.Start else Alignment.CenterHorizontally)) {
+            if (person != null) Avatar(person.initials, person.tint, person.photo, height - 14.dp)
+            else Icon(painterResource(R.drawable.call_phone_fill), null, Modifier.size(27.dp), tint = Color.White)
+            Words(if (person != null) "Call ${person.name.substringBefore(' ')}" else "Call", 21, Color.White, FontWeight.Bold, Modifier.clearAndSetSemantics {})
         }
-        if (ui.draft.text.isEmpty()) PanelButton(R.drawable.ui_voicemail, "Voicemail", "Voicemail", height, onClick = actions::voicemail)
-        else Box(Modifier.width(84.dp).height(height).clip(RoundedCornerShape(24.dp)).background(LocalPaint.current.key).combinedClickable(role = Role.Button,
+        if (empty) Beside(R.drawable.ui_card_sim, "SIM", "Call using SIM", actions::chooseSim)
+        else Box(Modifier.width(74.dp).height(60.dp).clip(RoundedCornerShape(26.dp)).combinedClickable(role = Role.Button,
             onClick = { ui.erase(); actions.typed() }, onLongClickLabel = "Clear number",
             onLongClick = { ui.draft = androidx.compose.ui.text.input.TextFieldValue(""); actions.typed() })
             .semantics { contentDescription = "Delete last digit" }, contentAlignment = Alignment.Center) {
-            Icon(painterResource(R.drawable.ui_delete), null, Modifier.size(25.dp), tint = Color.White)
+            Icon(painterResource(R.drawable.ui_delete), null, Modifier.size(27.dp), tint = paint.soft)
         }
     }
 }
@@ -641,16 +649,14 @@ private fun Calls(view: RecentsView, inCall: Boolean, actions: MainActions) {
     val list = rememberLazyListState()
     val missed = view.missed.takeIf { view.allowed && !view.failed && view.any && !view.searching }
     // The clock stands on the picture until the list has moved over it.
-    val covered by remember { derivedStateOf { list.firstVisibleItemIndex > 0 || list.firstVisibleItemScrollOffset > 500 } }
+    val covered by remember { derivedStateOf { list.firstVisibleItemIndex > 0 || list.firstVisibleItemScrollOffset > 700 } }
     if (!inCall) ClockOn(if (missed != null && !covered) missed.photo == null && lightGround(missed.call.tint, paint.dark) else !paint.dark)
     Box(Modifier.fillMaxSize()) {
-        LazyColumn(Modifier.fillMaxSize(), list, contentPadding = PaddingValues(bottom = barSpace)) {
+        LazyColumn(Modifier.fillMaxSize(), list, contentPadding = PaddingValues(bottom = barHeight + 16.dp)) {
             if (missed != null) item(key = "missed") { MissedHeader(missed, actions) }
             else item(key = "title") {
-                Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 16.dp, top = above + 4.dp).heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Big("Calls", 38, paint.text, Modifier.weight(1f), 1)
-                    if (view.allowed && view.any) RoundIcon(R.drawable.ui_search, "Search calls", back = paint.tonal) { actions.searchCalls(!view.searching) }
+                Title("Calls") {
+                    if (view.allowed && view.any) RoundIcon(R.drawable.ui_search, if (view.searching) "Close search" else "Search calls") { actions.searchCalls(!view.searching) }
                     SettingsIcon(actions)
                 }
             }
@@ -672,24 +678,23 @@ private fun Calls(view: RecentsView, inCall: Boolean, actions: MainActions) {
             }
             if (!view.any) {
                 item {
-                    if (view.loading) Words("Loading…", 16, paint.soft, modifier = Modifier.padding(20.dp))
+                    if (view.loading) Words("Loading…", 16, paint.soft, modifier = Modifier.padding(24.dp))
                     else EmptyPage("Quiet in here", "Calls you make and get show up here.", { SleepingPhone(Modifier.size(156.dp).clearAndSetSemantics {}) }) {
                         Filled("Open keypad", soft = true, icon = R.drawable.call_keypad) { actions.tab("keypad") }
                     }
                 }
                 return@LazyColumn
             }
-            if (view.searching) item {
-                Box(Modifier.padding(horizontal = 20.dp)) { SearchField(view.term, "Search calls", actions::callTerm, focus = view.term.isEmpty()) { actions.searchCalls(false) } }
-            }
-            item {
-                Row(Modifier.fillMaxWidth().padding(top = 12.dp).horizontalScroll(rememberScrollState()).padding(horizontal = 20.dp).selectableGroup(),
+            // Searching also offers the kinds of calls. Without it the list stands alone, as drawn.
+            if (view.searching || view.filter != "All") item {
+                if (view.searching) Box(Modifier.padding(horizontal = 20.dp)) { SearchField(view.term, "Search calls", actions::callTerm, focus = view.term.isEmpty()) { actions.searchCalls(false) } }
+                Row(Modifier.fillMaxWidth().padding(top = 10.dp).horizontalScroll(rememberScrollState()).padding(horizontal = 20.dp).selectableGroup(),
                     horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                     listOf("All", "Missed", "Incoming", "Outgoing", "Declined", "Blocked").forEach { name ->
                         val chosen = name == view.filter
-                        Box(Modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(16.dp)).background(if (chosen) paint.text else Color.Transparent)
-                            .selectable(chosen, role = Role.RadioButton) { actions.filter(name) }.padding(horizontal = 13.dp), contentAlignment = Alignment.Center) {
-                            Words(name, 15, if (chosen) paint.back else paint.soft, FontWeight.SemiBold)
+                        Box(Modifier.heightIn(min = 48.dp).widthIn(min = 62.dp).clip(CircleShape).background(if (chosen) paint.panel else Color.Transparent)
+                            .selectable(chosen, role = Role.RadioButton) { actions.filter(name) }.padding(horizontal = 16.dp), contentAlignment = Alignment.Center) {
+                            Words(name, 15, if (chosen) Color.White else paint.soft, FontWeight.SemiBold)
                         }
                     }
                 }
@@ -699,15 +704,24 @@ private fun Calls(view: RecentsView, inCall: Boolean, actions: MainActions) {
                     { IconArt(R.drawable.ui_search) }) { Filled("Show all calls", soft = true) { actions.callTerm(""); actions.filter("All") } }
             }
             view.days.forEach { day ->
-                item { Box(Modifier.padding(horizontal = 20.dp)) { Section(day.title, 12.dp) } }
+                item { Box(Modifier.padding(horizontal = 24.dp)) { Section(day.title, 16.dp) } }
                 items(day.calls.size) { index ->
                     val call = day.calls[index]
-                    Column(Modifier.padding(start = 20.dp, end = 12.dp)) { CallRowLine(call, open == call.id, { open = if (open == call.id) null else call.id }, actions) }
+                    Column(Modifier.padding(start = 24.dp, end = 18.dp)) { CallRowLine(call, open == call.id, { open = if (open == call.id) null else call.id }, actions) }
                 }
             }
-            if (view.days.isNotEmpty() && !view.searching) item { Box(Modifier.padding(start = 16.dp, top = 6.dp)) { Quiet("How many calls", icon = R.drawable.ui_clock, onClick = actions::callCounts) } }
+            if (view.days.isNotEmpty() && !view.searching) item { Box(Modifier.padding(start = 20.dp, top = 6.dp)) { Quiet("How many calls", icon = R.drawable.ui_clock, onClick = actions::callCounts) } }
         }
         if (missed == null || covered) UnderClock(Modifier.align(Alignment.TopCenter), list.canScrollBackward)
+    }
+}
+
+/** The name of a page, with what can be done there at its right. */
+@Composable
+private fun Title(text: String, buttons: @Composable RowScope.() -> Unit) {
+    Row(Modifier.fillMaxWidth().padding(start = 24.dp, end = 14.dp, top = LocalAbove.current + 4.dp).heightIn(min = 52.dp), verticalAlignment = Alignment.CenterVertically) {
+        Big(text, 32, LocalPaint.current.text, Modifier.weight(1f), 1)
+        buttons()
     }
 }
 
@@ -726,82 +740,106 @@ private fun MissedHeader(missed: MissedLine, actions: MainActions) {
     val dark = LocalPaint.current.dark
     val ground = if (photo != null) Color(missed.ground) else groundOf(call.tint, dark)
     val ink = if (photo != null) Color.White else onGround(call.tint, dark)
-    Box(Modifier.fillMaxWidth().heightIn(min = above + 262.dp).clip(RoundedCornerShape(bottomStart = 34.dp, bottomEnd = 34.dp)).background(ground).testTag("missed-header")) {
+    val glass = if (photo != null) ground.copy(alpha = .6f) else ink.copy(alpha = .14f)
+    Box(Modifier.fillMaxWidth().heightIn(min = above + 326.dp).clip(RoundedCornerShape(bottomStart = 40.dp, bottomEnd = 40.dp)).background(ground).testTag("missed-header")) {
         if (photo != null) {
             Box(Modifier.matchParentSize()) {
-                Image(photo, null, Modifier.align(Alignment.CenterEnd).fillMaxWidth(.56f).fillMaxHeight(), contentScale = ContentScale.Crop, alignment = BiasAlignment(0f, -.5f))
+                Image(photo, null, Modifier.align(Alignment.CenterEnd).fillMaxWidth(.6f).fillMaxHeight(), contentScale = ContentScale.Crop, alignment = BiasAlignment(0f, -.5f))
             }
-            Box(Modifier.matchParentSize().background(Brush.horizontalGradient(0f to ground, .5f to ground, .74f to ground.copy(alpha = 0f))))
-            Box(Modifier.matchParentSize().background(Brush.verticalGradient(.62f to Color.Transparent, 1f to ground.copy(alpha = .9f))))
+            Box(Modifier.matchParentSize().background(Brush.horizontalGradient(0f to ground, .4f to ground, .62f to ground.copy(alpha = 0f))))
+            Box(Modifier.matchParentSize().background(Brush.verticalGradient(.62f to ground.copy(alpha = 0f), 1f to ground.copy(alpha = .92f))))
         } else LetterArt(call.initials, call.tint, Modifier.matchParentSize())
-        Column(Modifier.fillMaxWidth().heightIn(min = above + 262.dp).padding(start = 20.dp, end = 16.dp, top = above + 4.dp, bottom = 20.dp),
-            verticalArrangement = Arrangement.SpaceBetween) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
-                RoundIcon(R.drawable.ui_search, "Search calls", Color.White, Glass) { actions.searchCalls(true) }
-                SettingsIcon(actions, Color.White, Glass)
+        CompositionLocalProvider(LocalGroundInk provides ink) { Column(Modifier.fillMaxWidth().heightIn(min = above + 326.dp).padding(top = above + 4.dp, bottom = 20.dp), verticalArrangement = Arrangement.SpaceBetween) {
+            Row(Modifier.fillMaxWidth().padding(start = 24.dp, end = 16.dp).heightIn(min = 52.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Big("Calls", 32, ink, Modifier.weight(1f), 1)
+                RoundIcon(R.drawable.ui_search, "Search calls", ink, glass) { actions.searchCalls(true) }
+                SettingsIcon(actions, ink, glass)
             }
-            Column(Modifier.padding(top = 10.dp)) {
+            Column(Modifier.padding(top = 12.dp)) {
                 // Leave the face free: the name keeps to the left part, where the ground is solid. Large text wraps instead of covering it.
-                Column(Modifier.fillMaxWidth(if (photo != null) .56f else 1f)) {
-                    Big(missed.title, if (scale >= 1.3f || missed.title.length > 24) 30 else 38, ink, lines = 3)
-                    Words(missed.detail, 15, ink, FontWeight.Medium, Modifier.padding(top = 8.dp), lines = 3)
+                Column(Modifier.padding(start = 24.dp, end = 16.dp).fillMaxWidth(if (photo != null) .52f else 1f)) {
+                    Big(if (photo != null) missed.title.replaceFirst(" called", "\ncalled") else missed.title, if (scale >= 1.3f || missed.title.length > 24) 27 else if (photo != null) 32 else 36, ink, lines = 4, spoken = missed.title)
+                    Words(missed.detail, 16, ink, FontWeight.Medium, Modifier.padding(top = 8.dp), lines = 3)
                 }
-                Spacer(Modifier.height(16.dp))
-                CallAndMessage("Call back", "Call ${call.title} back", { actions.callBack(call.id) }, { actions.message(call.id) })
+                Spacer(Modifier.height(if (photo != null) 42.dp else 24.dp))
+                Box(Modifier.padding(horizontal = 20.dp)) { CallAndMessage("Call back", "Call ${call.title} back", ground, photo != null, { actions.callBack(call.id) }, { actions.message(call.id) }) }
             }
-        }
+        } }
     }
 }
+
+/** "Called you, 12 min" says who called whom without a symbol to learn. */
+internal fun told(kind: CallKind, length: String?): String = when (kind) {
+    CallKind.Incoming -> "Called you"
+    CallKind.Outgoing -> "You called"
+    else -> kind.label
+} + if (length != null && (kind == CallKind.Incoming || kind == CallKind.Outgoing)) ", $length" else ""
 
 @Composable
 private fun CallRowLine(call: CallLine, open: Boolean, onOpen: () -> Unit, actions: MainActions) {
     val paint = LocalPaint.current
     val missed = call.kind == CallKind.Missed
-    val ink = if (missed) paint.no else paint.soft
+    val name = if (missed) paint.no else paint.text
     // With large text the time gets its own line, so the name keeps the whole width.
     val large = LocalDensity.current.fontScale >= 1.3f
-    Row(Modifier.fillMaxWidth().heightIn(min = 68.dp), verticalAlignment = Alignment.CenterVertically) {
-        Row(Modifier.weight(1f).clip(RoundedCornerShape(18.dp)).clickable(role = Role.Button, onClickLabel = if (open) "Close" else "More", onClick = onOpen)
+    Row(Modifier.fillMaxWidth().heightIn(min = 76.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Row(Modifier.weight(1f).clip(RoundedCornerShape(30.dp)).clickable(role = Role.Button, onClickLabel = if (open) "Close" else "More", onClick = onOpen)
             .semantics { stateDescription = if (open) "Open" else "Closed" }.padding(vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            if (!large) Words(call.time.replace(' ', '\n').replace('\u202F', '\n'), 13, paint.soft, FontWeight.Medium, Modifier.width(44.dp), lines = 2)
-            Avatar(call.initials, call.tint, call.photo, 46.dp)
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+            Avatar(call.initials, call.tint, call.photo, 52.dp)
             Column(Modifier.weight(1f)) {
                 Row {
-                    Words(call.title, 17, paint.text, FontWeight.SemiBold, Modifier.weight(1f, fill = false))
-                    if (call.count > 1) Words(" (${call.count})", 17, paint.soft, FontWeight.Medium)
+                    Words(call.title, 18, name, FontWeight.SemiBold, Modifier.weight(1f, fill = false))
+                    if (call.count > 1) Words(" (${call.count})", 18, if (missed) paint.no else paint.soft, FontWeight.Medium)
                 }
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                    val answered = call.length != null && (call.kind == CallKind.Incoming || call.kind == CallKind.Outgoing)
-                    Icon(painterResource(call.kind.icon), if (answered) call.kind.label else null, Modifier.size(16.dp), tint = ink)
-                    if (answered) LengthBar(call.seconds)
-                    Words(if (answered) call.length.orEmpty() else call.kind.label, 14, ink, if (missed) FontWeight.SemiBold else FontWeight.Normal)
-                }
-                if (large) Words(call.time, 14, paint.soft)
+                Words(told(call.kind, call.length), 15, paint.soft)
+                if (large) Words(call.time, 15, paint.soft)
             }
+            if (!large) Words(call.time, 15, paint.soft)
         }
-        if (call.callable) RoundIcon(R.drawable.call_phone_fill, "Call ${call.title}", paint.brand) { actions.callBack(call.id) }
+        if (call.callable) RoundIcon(R.drawable.call_phone, "Call ${call.title}", paint.brand, paint.tonal) { actions.callBack(call.id) }
         else Spacer(Modifier.size(48.dp))
     }
-    if (open && call.callable) Row(Modifier.fillMaxWidth().padding(top = 2.dp, bottom = 12.dp, end = 8.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-        Small(R.drawable.ui_message, "Message", RoundedCornerShape(20.dp, 8.dp, 8.dp, 20.dp)) { actions.message(call.id) }
-        Small(R.drawable.ui_clock, "All calls", RoundedCornerShape(8.dp)) { actions.allCalls(call.id) }
-        Small(R.drawable.ui_user, if (call.known) "Person" else "Add", RoundedCornerShape(8.dp, 20.dp, 20.dp, 8.dp)) { actions.caller(call.id) }
+    if (open && call.callable) Row(Modifier.fillMaxWidth().padding(top = 2.dp, bottom = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Small(R.drawable.ui_message, "Message") { actions.message(call.id) }
+        Small(R.drawable.ui_clock, "All calls") { actions.allCalls(call.id) }
+        Small(R.drawable.ui_user, if (call.known) "Person" else "Add") { actions.caller(call.id) }
     }
 }
 
 @Composable
-private fun RowScope.Small(@DrawableRes icon: Int, text: String, shape: RoundedCornerShape, onClick: () -> Unit) {
+private fun RowScope.Small(@DrawableRes icon: Int, text: String, onClick: () -> Unit) {
     val paint = LocalPaint.current
-    Row(Modifier.weight(1f).heightIn(min = 48.dp).clip(shape).background(paint.chosen).clickable(role = Role.Button, onClick = onClick)
+    Row(Modifier.weight(1f).heightIn(min = 48.dp).clip(CircleShape).background(paint.chosen).clickable(role = Role.Button, onClick = onClick)
         .padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)) {
         if (LocalDensity.current.fontScale < 1.3f) Icon(painterResource(icon), null, Modifier.size(18.dp), tint = paint.onChosen)
-        Words(text, 15, paint.onChosen, FontWeight.SemiBold)
+        Words(text, 15, paint.onChosen, FontWeight.Bold)
     }
 }
 
 // People
+
+/** Favorites as large pictures, one beside the other. */
+@Composable
+private fun Portraits(people: List<PersonLine>, actions: MainActions) {
+    val dark = LocalPaint.current.dark
+    LazyRow(Modifier.fillMaxWidth(), contentPadding = PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        items(people.size) { index ->
+            val person = people[index]
+            Box(Modifier.width(138.dp).height(206.dp).clip(RoundedCornerShape(36.dp)).background(groundOf(person.tint, dark)).clickable(role = Role.Button) { actions.callPerson(person.id) }
+                .semantics { contentDescription = "Call ${person.name}" }) {
+                if (person.photo != null) {
+                    Image(person.photo, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop, alignment = BiasAlignment(0f, -.4f))
+                    Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().fillMaxHeight(.46f).background(Brush.verticalGradient(
+                        0f to Color.Transparent, .55f to Night.copy(alpha = .62f), 1f to Night.copy(alpha = .86f))))
+                } else LetterArt(person.initials, person.tint, Modifier.fillMaxSize())
+                Words(person.name.substringBefore(' '), 19, if (person.photo != null) Color.White else onGround(person.tint, dark), FontWeight.Bold,
+                    Modifier.align(Alignment.BottomStart).padding(horizontal = 18.dp, vertical = 14.dp).clearAndSetSemantics {})
+            }
+        }
+    }
+}
 
 @Composable
 private fun People(view: PeopleView, actions: MainActions) {
@@ -833,34 +871,34 @@ private fun People(view: PeopleView, actions: MainActions) {
         }
     } }
     var held by remember { mutableStateOf<Dp?>(null) }
+    // Who is shown, where more than one source is connected. On top only while it leaves somebody out.
+    val source = !picking && (view.allowed || view.connected)
     Box(Modifier.fillMaxSize()) {
-        LazyColumn(Modifier.fillMaxSize(), list, contentPadding = PaddingValues(bottom = if (picking) 24.dp + LocalBelow.current else barSpace)) {
+        LazyColumn(Modifier.fillMaxSize(), list, contentPadding = PaddingValues(bottom = if (picking) 24.dp + LocalBelow.current else barHeight + 16.dp)) {
             item {
                 if (picking) Column(Modifier.padding(start = 20.dp, end = 20.dp, top = above + 4.dp)) {
-                    Box(Modifier.offset(x = (-12).dp)) { RoundIcon(R.drawable.call_arrow_left, "Back", onClick = actions::back) }
-                    Heading("Choose someone for ${view.pickingFor}", Modifier.padding(top = 6.dp))
+                    Box(Modifier.offset(x = (-12).dp)) { RoundIcon(R.drawable.ui_chevron_left, "Back", onClick = actions::back) }
+                    Heading("Choose someone for ${view.pickingFor}", Modifier.padding(start = 4.dp, top = 6.dp))
                     Quiet("Type a number", icon = R.drawable.call_keypad, onClick = actions::typeNumberForSpeedDial)
-                } else Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 16.dp, top = above + 4.dp).heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Big("People", 38, paint.text, Modifier.weight(1f), 1)
-                    RoundIcon(R.drawable.call_user_plus, "New contact", back = paint.tonal, onClick = actions::newPerson)
+                } else Title("People") {
+                    RoundIcon(R.drawable.call_user_plus, "New contact", onClick = actions::newPerson)
                     SettingsIcon(actions)
                 }
             }
-            item { if (!nobody) Box(Modifier.padding(horizontal = 20.dp)) { SearchField(view.term, "Search names and numbers", actions::peopleTerm) } }
-            if (strip) item { Box(Modifier.padding(top = 16.dp)) { Portraits(view.favorites, 164.dp, false, actions) } }
-            item { if (!picking && (view.allowed || view.connected)) SourceRow(view, actions) }
+            item { if (!nobody) Box(Modifier.padding(horizontal = 20.dp)) { SearchField(view.term, "Search names and numbers", actions::peopleTerm, shown = "Search ${people(view.people.size)}") } }
+            if (strip) item { Box(Modifier.padding(top = 20.dp, bottom = 4.dp)) { Portraits(view.favorites, actions) } }
+            item { if (source && view.source != "Everyone" && view.connected) SourceRow(view, actions) }
             if (nobody) item {
                 when {
-                    view.loading -> Words("Loading…", 16, paint.soft, modifier = Modifier.padding(20.dp))
-                    view.failed -> EmptyPage("Your people did not open", "Android could not read the contacts. Nothing was changed.", { IconArt(R.drawable.ui_contacts) }) {
+                    view.loading -> Words("Loading…", 16, paint.soft, modifier = Modifier.padding(24.dp))
+                    view.failed -> EmptyPage("Your people did not open", "Android could not read the contacts. Nothing was changed.", { IconArt(R.drawable.ui_user) }) {
                         Filled("Try again", onClick = actions::retry)
                     }
-                    !view.allowed && !view.connected -> EmptyPage("See your people here", "Dialer needs your OK to read the contacts. They stay on this phone.", { IconArt(R.drawable.ui_contacts) }) {
+                    !view.allowed && !view.connected -> EmptyPage("See your people here", "Dialer needs your OK to read the contacts. They stay on this phone.", { IconArt(R.drawable.ui_user) }) {
                         Filled("Allow contacts") { actions.allow("contacts") }
                         Quiet("Connect your family book") { actions.connectSource() }
                     }
-                    else -> EmptyPage("No people yet", "People you save show up here.", { IconArt(R.drawable.ui_contacts) }) {
+                    else -> EmptyPage("No people yet", "People you save show up here.", { IconArt(R.drawable.ui_user) }) {
                         Filled("New contact", soft = true, icon = R.drawable.call_user_plus, onClick = actions::newPerson)
                     }
                 }
@@ -869,17 +907,18 @@ private fun People(view: PeopleView, actions: MainActions) {
             }
             items(view.people.size) { at ->
                 val person = view.people[at]
-                Box(Modifier.padding(start = 20.dp, end = if (index) 24.dp else 12.dp)) {
-                    PersonRow(person, 66.dp, { actions.openPerson(person.id) }, if (picking) null else ({ actions.morePerson(person.id) }),
-                        if (picking) null else ({ actions.callPerson(person.id) }), starts[at], letters = true)
+                Column(Modifier.padding(start = 24.dp, end = if (index) 30.dp else 20.dp)) {
+                    starts[at]?.let { Words(it, 16, paint.brand, FontWeight.Bold, Modifier.padding(top = 14.dp, bottom = 2.dp).semantics { heading() }) }
+                    PersonRow(person, { actions.openPerson(person.id) }, if (picking) null else ({ actions.morePerson(person.id) }))
                 }
             }
-            if (!nobody && !view.allowed && !picking) item { Box(Modifier.padding(horizontal = 16.dp)) { Quiet("Also show people saved on this phone") { actions.allow("contacts") } } }
+            if (!nobody && source && (view.source == "Everyone" || !view.connected)) item { SourceRow(view, actions) }
+            if (!nobody && !view.allowed && !picking) item { Box(Modifier.padding(horizontal = 20.dp)) { Quiet("Also show people saved on this phone") { actions.allow("contacts") } } }
         }
         UnderClock(Modifier.align(Alignment.TopCenter), list.canScrollBackward)
         val from = held ?: names
         if (index && from != null) Letters(letters.map { it.first },
-            Modifier.align(Alignment.TopEnd).padding(top = from, bottom = if (picking) LocalBelow.current else barSpace),
+            Modifier.align(Alignment.TopEnd).padding(top = from, bottom = if (picking) LocalBelow.current else barHeight),
             { on -> held = if (on) from else null }) { at ->
             scope.launch { list.scrollToItem(before + letters[at].second, -with(density) { above.roundToPx() }) }
         }
@@ -889,16 +928,14 @@ private fun People(view: PeopleView, actions: MainActions) {
 @Composable
 private fun SourceRow(view: PeopleView, actions: MainActions) {
     val paint = LocalPaint.current
-    Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        val large = LocalDensity.current.fontScale >= 1.3f
-        Column(Modifier.weight(1f).clip(RoundedCornerShape(14.dp)).clickable(role = Role.Button, onClickLabel = "Choose whose people to show", onClick = actions::chooseSource)
-            .heightIn(min = 48.dp).padding(horizontal = 8.dp), verticalArrangement = Arrangement.Center) {
+    Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 14.dp, top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f).clip(RoundedCornerShape(24.dp)).clickable(role = Role.Button, onClickLabel = "Choose whose people to show", onClick = actions::chooseSource)
+            .heightIn(min = 52.dp).padding(horizontal = 8.dp), verticalArrangement = Arrangement.Center) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                Words(view.source, 15, paint.text, FontWeight.Bold, Modifier.weight(1f, fill = false))
+                Words(view.source, 16, paint.text, FontWeight.Bold, Modifier.weight(1f, fill = false))
                 Icon(painterResource(R.drawable.ui_chevron_down), null, Modifier.size(17.dp), tint = paint.soft)
-                if (view.updated != null && !large) Words(view.updated, 15, paint.soft, modifier = Modifier.padding(start = 4.dp))
             }
-            if (view.updated != null && large) Words(view.updated, 14, paint.soft)
+            if (view.updated != null) Words(view.updated, 14, paint.soft)
         }
         RoundIcon(R.drawable.ui_external, "Open Contacts", paint.soft, onClick = actions::openContacts)
     }
@@ -949,34 +986,34 @@ private fun Person(view: PersonView, inCall: Boolean, actions: MainActions) {
     Box(Modifier.fillMaxSize()) {
         BoxWithConstraints(Modifier.fillMaxSize()) {
             // Tall enough for a face, and the numbers below still show without scrolling.
-            val height = (maxHeight * .62f).coerceIn(300.dp, 560.dp)
+            val height = (maxHeight * .57f).coerceIn(300.dp, 540.dp) + if (density.fontScale >= 1.5f) 90.dp else 0.dp
             val covered by remember(height) { derivedStateOf { scroll.value > with(density) { (height - above).toPx() } } }
             if (!inCall) ClockOn(if (covered) !paint.dark else view.photo == null && lightGround(view.tint, paint.dark))
             Column(Modifier.fillMaxSize().verticalScroll(scroll).padding(bottom = 28.dp + LocalBelow.current)) {
                 PersonHeader(view, height, actions)
-                Column(Modifier.padding(start = 20.dp, end = 12.dp)) {
-                    view.numbers.forEachIndexed { at, number ->
-                        Row(Modifier.fillMaxWidth().heightIn(min = 66.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.padding(start = 24.dp, end = 20.dp, top = 8.dp)) {
+                    view.numbers.forEach { number ->
+                        Row(Modifier.fillMaxWidth().heightIn(min = 64.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             Column(Modifier.weight(1f)) {
-                                Words(number.number, 18, paint.text, FontWeight.SemiBold)
-                                if (number.label.isNotBlank()) Words(number.label, 14, paint.soft)
+                                Words(number.number, 19, paint.text, FontWeight.SemiBold)
+                                if (number.label.isNotBlank()) Words(number.label, 15, paint.soft)
                             }
                             RoundIcon(R.drawable.ui_message, "Message ${number.number}", paint.brand) { actions.messageNumber(number.id) }
-                            RoundIcon(R.drawable.call_phone_fill, "Call ${number.number}", paint.brand) { actions.callNumber(number.id) }
+                            RoundIcon(R.drawable.call_phone, "Call ${number.number}", paint.brand, paint.tonal) { actions.callNumber(number.id) }
                         }
-                        if (at < view.numbers.lastIndex || view.calls?.isNotEmpty() == true) Line()
                     }
-                    if (view.numbers.isEmpty()) Words("No phone number", 16, paint.soft, modifier = Modifier.padding(top = 20.dp, bottom = 4.dp))
+                    if (view.numbers.isEmpty()) Words("No phone number", 17, paint.soft, modifier = Modifier.padding(top = 20.dp, bottom = 4.dp))
                     if (view.calls?.isNotEmpty() == true) {
-                        Section("Calls with ${view.name.substringBefore(' ')}", 18.dp)
+                        Section("Your calls", 14.dp)
                         view.calls.forEach { PastCall(it) }
+                        Box(Modifier.offset(x = (-4).dp)) { Quiet("All calls with ${view.name.substringBefore(' ')}", onClick = actions::allCallsOfPerson) }
                     }
                     if (view.facts.isNotEmpty()) {
-                        Section("More", 18.dp)
+                        Section("More", 14.dp)
                         view.facts.forEach { (what, value) ->
                             Column(Modifier.fillMaxWidth().padding(vertical = 7.dp).semantics(mergeDescendants = true) {}) {
-                                Words(value, 16, paint.text, FontWeight.Medium, lines = 6)
-                                Words(what, 14, paint.soft)
+                                Words(value, 17, paint.text, FontWeight.Medium, lines = 6)
+                                Words(what, 15, paint.soft)
                             }
                         }
                     }
@@ -992,45 +1029,42 @@ private fun PersonHeader(view: PersonView, height: Dp, actions: MainActions) {
     val above = LocalAbove.current
     val photo = view.photo
     val dark = LocalPaint.current.dark
+    val ground = if (photo != null) Color(view.ground) else groundOf(view.tint, dark)
     val ink = if (photo != null) Color.White else onGround(view.tint, dark)
-    Box(Modifier.fillMaxWidth().heightIn(min = height).clip(RoundedCornerShape(bottomStart = 34.dp, bottomEnd = 34.dp)).background(if (photo != null) Night else groundOf(view.tint, dark))) {
+    val glass = if (photo != null) ground.copy(alpha = .56f) else ink.copy(alpha = .14f)
+    Box(Modifier.fillMaxWidth().heightIn(min = height).clip(RoundedCornerShape(bottomStart = 40.dp, bottomEnd = 40.dp)).background(ground)) {
         if (photo != null) {
             Image(photo, null, Modifier.matchParentSize(), contentScale = ContentScale.Crop, alignment = BiasAlignment(0f, -.6f))
-            Box(Modifier.matchParentSize().background(Brush.verticalGradient(.5f to Color.Transparent, .72f to Night.copy(alpha = .66f), 1f to Night.copy(alpha = .92f))))
+            Box(Modifier.matchParentSize().background(Brush.verticalGradient(.52f to ground.copy(alpha = 0f), .76f to ground.copy(alpha = .78f), 1f to ground)))
         } else LetterArt(view.initials, view.tint, Modifier.matchParentSize())
-        Column(Modifier.fillMaxWidth().heightIn(min = height).padding(start = 16.dp, end = 16.dp, top = above + 4.dp, bottom = 20.dp), verticalArrangement = Arrangement.SpaceBetween) {
+        CompositionLocalProvider(LocalGroundInk provides ink) { Column(Modifier.fillMaxWidth().heightIn(min = height).padding(start = 14.dp, end = 14.dp, top = above + 4.dp, bottom = 16.dp), verticalArrangement = Arrangement.SpaceBetween) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                RoundIcon(R.drawable.call_arrow_left, "Back", Color.White, Glass, actions::back)
+                RoundIcon(R.drawable.ui_chevron_left, "Back", ink, glass, actions::back)
                 Spacer(Modifier.weight(1f))
-                if (view.canStar) RoundIcon(if (view.favorite) R.drawable.ui_star_fill else R.drawable.ui_star, if (view.favorite) "Remove from favorites" else "Add to favorites",
-                    if (view.favorite) Color(0xFFFFC95C) else Color.White, Glass, actions::star)
-                if (view.hasMore) RoundIcon(R.drawable.ui_more, "More", Color.White, Glass, actions::personMenu)
+                if (view.canStar) RoundIcon(if (view.favorite) R.drawable.ui_star_fill else R.drawable.ui_star, if (view.favorite) "Remove from favorites" else "Add to favorites", ink, glass, actions::star)
+                if (view.hasMore) RoundIcon(R.drawable.ui_more, "More", ink, glass, actions::personMenu)
             }
-            Column(Modifier.padding(start = 4.dp, end = 4.dp, top = 24.dp)) {
-                Big(view.name.trim().replaceFirst(" ", "\n").takeIf { view.name.length <= 28 } ?: view.name, if (view.name.length > 28) 34 else 44, ink, lines = 3)
+            Column(Modifier.padding(start = 6.dp, end = 6.dp, top = 24.dp)) {
+                Big(view.name, when { view.name.length > 24 -> 32; view.name.length > 14 -> 38; else -> 46 }, ink, Modifier.padding(start = 5.dp), lines = 3)
                 if (view.numbers.isNotEmpty()) {
-                    Spacer(Modifier.height(18.dp))
+                    Spacer(Modifier.height(16.dp))
                     // With a label the button says which number it uses. Without one, several numbers are offered first.
                     val first = view.numbers.first()
                     val direct = first.label.isNotBlank() || view.numbers.size == 1
-                    CallAndMessage(if (first.label.isBlank()) "Call" else "Call " + first.label.lowercase(), "Call ${view.name}",
-                        { actions.callNumber(if (direct) first.id else "") }, { actions.messageNumber(if (direct) first.id else "") })
+                    val call = if (first.label.isBlank() || view.numbers.size == 1) "Call" else "Call " + first.label.lowercase()
+                    CallAndMessage(call, "Call ${view.name}", ground, photo != null, { actions.callNumber(if (direct) first.id else "") }, { actions.messageNumber(if (direct) first.id else "") }, green = true)
                 }
             }
-        }
+        } }
     }
 }
 
 @Composable
 private fun PastCall(call: CallBrief) {
     val paint = LocalPaint.current
-    val missed = call.kind == CallKind.Missed
-    val ink = if (missed) paint.no else paint.soft
-    Row(Modifier.fillMaxWidth().heightIn(min = 46.dp).semantics(mergeDescendants = true) {}, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        val answered = call.length != null && (call.kind == CallKind.Incoming || call.kind == CallKind.Outgoing)
-        Icon(painterResource(call.kind.icon), if (answered) call.kind.label else null, Modifier.size(17.dp), tint = ink)
-        Words(call.moment, 15, paint.text, FontWeight.Medium, Modifier.weight(1f, fill = false))
-        if (answered && LocalDensity.current.fontScale < 1.3f) LengthBar(call.seconds)
-        Words(if (answered) call.length.orEmpty() else call.kind.label, 15, ink, if (missed) FontWeight.SemiBold else FontWeight.Normal)
+    val what: @Composable (Modifier) -> Unit = { Words(told(call.kind, call.length), 17, paint.text, FontWeight.Medium, it) }
+    if (LocalDensity.current.fontScale >= 1.3f) Column(Modifier.fillMaxWidth().padding(vertical = 6.dp).semantics(mergeDescendants = true) {}) { what(Modifier); Words(call.moment, 16, paint.soft) }
+    else Row(Modifier.fillMaxWidth().heightIn(min = 40.dp).semantics(mergeDescendants = true) {}, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        what(Modifier.weight(1f)); Words(call.moment, 16, paint.soft)
     }
 }

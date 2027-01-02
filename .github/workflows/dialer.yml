@@ -93,6 +93,7 @@ jobs:
           permissions = {e.get(ns + "name") for e in manifest.findall("uses-permission")}
           assert "android.permission.INTERNET" in permissions
           assert "android.permission.READ_SMS" not in permissions
+          assert "android.permission.MODIFY_PHONE_STATE" not in permissions
           assert "android.permission.WRITE_CALL_LOG" not in permissions
           app = manifest.find("application")
           assert app is not None and app.get(ns + "allowBackup") == "false"
@@ -133,6 +134,13 @@ jobs:
       - name: Kotlin tests, APK build, Android lint
         working-directory: dialer
         run: gradle :app:testDebugUnitTest :app:assembleDebug :app:lintDebug --no-daemon --stacktrace
+      - name: Show Android lint errors on failure
+        if: failure()
+        run: |
+          report="dialer/app/build/reports/lint-results-debug.txt"
+          if test -f "$report"; then
+            grep -E '(^[^[:space:]].*: Error:|^Error:|^[0-9]+ errors)' "$report" || true
+          fi
       - name: Verify packaged APK identity and permissions
         run: |
           set -euo pipefail

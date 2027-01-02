@@ -9,9 +9,9 @@ import android.os.CancellationSignal
 import android.provider.CallLog
 import android.provider.ContactsContract
 import android.telecom.TelecomManager
+import java.io.File
 import org.json.JSONArray
 import org.json.JSONObject
-import java.io.File
 
 /** Somebody in the widget Call someone. With [several] numbers a tap opens the keypad instead of calling. */
 internal class WidgetPerson(val name: String, val number: String, val several: Boolean, val photo: Bitmap?)
@@ -58,7 +58,7 @@ internal sealed interface MissedState {
     data object NotAllowed : MissedState
     data object Nobody : MissedState
     /** [name] is null for a number nobody knows, and always while names are kept out of widgets. */
-    class Somebody(val title: String, val at: Long, val number: String, val more: Int, val calls: Int, val name: String?, val photo: Bitmap?) : MissedState
+    class Somebody(val title: String, val at: Long, val number: String, val more: Int, val calls: Int, val name: String?, val photo: Bitmap?, val repeated: Boolean = false) : MissedState
 }
 
 /** Reads what the widgets need when Dialer itself is not open. Never on the main thread, nothing is sent anywhere. */
@@ -87,7 +87,7 @@ internal object WidgetData {
         }
     }
 
-    fun missed(context: Context, now: Long = System.currentTimeMillis()): MissedState {
+    fun missed(context: Context, now: Long = System.currentTimeMillis(), named: Boolean = CallLook(context).widgetNames): MissedState {
         if (!allowed(context, Manifest.permission.READ_CALL_LOG)) return MissedState.NotAllowed
         val country = CallerFaces.country(context)
         class Row(val number: String, val type: Int, val at: Long)
@@ -104,11 +104,10 @@ internal object WidgetData {
         val waiting = MissedFirst.all(rows.map { MissedFirst.Item(CallerNumber.key(it.number, country), it.type == CallLog.Calls.MISSED_TYPE, it.at) }, now, quiet)
         val first = waiting.firstOrNull() ?: return MissedState.Nobody
         val row = rows[first.index]
-        val shown = CallLook(context).widgetNames
-        val face = if (shown && allowed(context, Manifest.permission.READ_CONTACTS)) runCatching { CallerFaces.find(context, row.number) }.getOrNull() else null
+        val face = if (named && allowed(context, Manifest.permission.READ_CONTACTS)) runCatching { CallerFaces.find(context, row.number) }.getOrNull() else null
         val written = runCatching { android.telephony.PhoneNumberUtils.formatNumber(row.number, country?.uppercase(java.util.Locale.ROOT) ?: "") }.getOrNull() ?: row.number
         return MissedState.Somebody(MissedFirst.title(face?.name?.substringBefore(' ') ?: written, first.count), row.at, row.number, waiting.size - 1, waiting.sumOf { it.count },
-            if (shown) face?.name else null, face?.photo)
+            if (named) face?.name else null, face?.photo, first.count > 1)
     }
 
     fun namesShown(context: Context) = CallLook(context).widgetNames

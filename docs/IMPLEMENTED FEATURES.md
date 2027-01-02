@@ -1,19 +1,21 @@
 # Implemented features
 
-Internal document revision: rev.2. Last edited: 2027-01-02T01:38:09+00:00.
+Internal document revision: rev.3. Last edited: 2027-01-02T07:47:08+00:00.
 
-State of 0.6.1-dev. This is a development preview, not a certified primary or emergency phone. Everything here is on `main`.
+State of 0.7.0-dev. This is a development preview, not a certified primary or emergency phone. Everything here is on `main`.
 
 ## Calling
 
 - Android's phone app role, calls through Android Telecom, and a dial link from other apps.
-- Answer, decline, mute, hold, keypad tones, a choice of where to hear the call, and a second call with merge and swap where the carrier supports it.
+- Slide to answer, or two large buttons. Decline, decline and write a message, silence, mute, hold, keypad tones, a choice of where to hear the call, and a second call with merge and swap where the carrier supports it.
 - SIM choice and carrier voicemail access. This is not visual voicemail.
+- One notification from the first ring to the end, with Mute, Speaker and End. Missed calls with Call back, Message and one reminder.
+- A page for all of this, with a test call that calls nobody.
 - Android routes emergency calls. Dialer does not change that.
 
 ## Finding people
 
-- Keypad that takes a name or a number, and marks what matches.
+- Keypad that takes a name or a number, and marks what matches. Call names the person when only one fits.
 - Calls with filters, the time each call took, and who was missed on top.
 - People with favorites, a letter index, and one page for each person.
 - Speed dial on 2 to 9. Holding a key brings up the number and never calls by itself.
@@ -29,14 +31,14 @@ State of 0.6.1-dev. This is a development preview, not a certified primary or em
 - Light, dark or like the phone. A choice about screenshots.
 - A four-step setup guide, two tips, and seven questions with answers.
 - Two widgets, Call someone and Missed calls. Names can be kept out of them.
-- Two animations of its own. They stand still when Android's animations are off.
+- An animation while a call connects, and one while there are no calls yet. They stand still when Android's animations are off.
 
 ## Platforms and evidence
 
 | Target | State |
 | --- | --- |
 | Android 8, 15 and 16 | Every change passes the build, the unit tests and the emulator tests, with invented people. A simulated call runs on Android 15 and 16 |
-| Android 17, one real phone | 0.6.1-dev installs over the older version, opens without a crash, and keeps its permissions and role. The phone has no service, so no call was made |
+| Android 17, one real phone | 0.6.1-dev installed over the older version, opened without a crash, and kept its permissions and role. 0.7.0-dev is not on a real phone yet. The phone has no service, so no call was made |
 | Android 9 to 14 | Supported by the build, not tested |
 | Tablets, foldables | Not tested |
 

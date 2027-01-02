@@ -22,7 +22,8 @@ import java.io.InputStream
 /** Who is on a live call, with the sharpest photo this phone has. */
 internal class CallerFace(val name: String?, val label: String?, val photo: Bitmap?) {
     val image: ImageBitmap? by lazy { photo?.asImageBitmap() }
-    val thumb: Bitmap? by lazy { photo?.let(CallerPhotos::thumb) }
+    /** The dark color of the photo itself. */
+    val ground: Long by lazy { if (photo == null) 0xFF1C2628L else WidgetArt.beside(photo).toLong() and 0xFFFFFFFFL }
 }
 
 /**

@@ -77,7 +77,7 @@ class DialerRuntimeSmokeTest {
         ActivityScenario.launch(DialerActivity::class.java).use {
             press("Settings")
             composeRule.waitForIdle()
-            for ((row, inside) in listOf("Look" to "Show who it is when locked", "Screenshots" to "Allow until I leave Dialer", "Help and support" to "Report a security problem", "Speed dial" to "Hold a key to bring up its number. It never calls by itself.",
+            for ((row, inside) in listOf("When someone calls" to "Try it with a test call", "Look" to "Full-screen photos", "Screenshots" to "Allow until I leave Dialer", "Help and support" to "Report a security problem", "Speed dial" to "Hold a key to bring up its number. It never calls by itself.",
                 "Contacts" to "Family book", "What Dialer can see" to "Tracks you or shows ads")) {
                 composeRule.onNodeWithText(row).performScrollTo().performClick()
                 composeRule.waitForIdle()
@@ -316,8 +316,31 @@ class DialerRuntimeSmokeTest {
         ActivityScenario.launch<DialerActivity>(open("call")).use { composeRule.onNodeWithText("Name or number").assertIsDisplayed() }
         // No other app can start the page that calls, or draw the widgets for us.
         val info = context.packageManager.getPackageInfo(context.packageName, PackageManager.GET_ACTIVITIES or PackageManager.GET_RECEIVERS)
-        for (name in listOf("WidgetCallActivity", "PeopleWidget", "MissedWidget"))
+        for (name in listOf("WidgetCallActivity", "CallMessageActivity", "PeopleWidget", "MissedWidget", "CallActionReceiver"))
             assertFalse(name, (info.activities.orEmpty().toList() + info.receivers.orEmpty()).single { it.name.endsWith(name) }.exported)
+    }
+
+    @Test fun onlyAndroidCanReportAMissedCall() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val receiver = context.packageManager.getPackageInfo(context.packageName, PackageManager.GET_RECEIVERS).receivers.orEmpty().single { it.name.endsWith("MissedCallReceiver") }
+        assertEquals("android.permission.MODIFY_PHONE_STATE", receiver.permission)
+        val service = context.packageManager.getPackageInfo(context.packageName, PackageManager.GET_SERVICES).services.orEmpty().single { it.name.endsWith("TryCallService") }
+        assertFalse(service.exported)
+    }
+
+    @Test fun aTestCallOpensTheCallScreenAndEnds() {
+        val look = CallLook(InstrumentationRegistry.getInstrumentation().targetContext)
+        try {
+            look.fullWhenInUse = true; look.answerByTap = true
+            ActivityScenario.launch(DialerActivity::class.java).use {
+                press("Settings"); composeRule.waitForIdle()
+                composeRule.onNodeWithText("When someone calls").performScrollTo().performClick(); composeRule.waitForIdle()
+                composeRule.onNodeWithText("Try it with a test call").performScrollTo().performClick(); composeRule.waitForIdle()
+                composeRule.onNodeWithText("Nobody is calling").assertIsDisplayed()
+                composeRule.onNodeWithText("Answer").performClick(); composeRule.waitForIdle()
+                composeRule.onNodeWithText("Try it with a test call").performScrollTo().assertIsDisplayed()
+            }
+        } finally { look.clear() }
     }
 
     @Test fun lightAndDarkCanBeChosen() {

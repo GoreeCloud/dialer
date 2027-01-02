@@ -1,11 +1,12 @@
 # Changelogs
 
-Internal document revision: rev.2. Last edited: 2027-01-02T01:38:09+00:00.
+Internal document revision: rev.3. Last edited: 2027-01-02T07:47:08+00:00.
 
 What changed in each development version, newest first. The [README](../README.md) describes each version in full. None of these is a release: Dialer has never been released, and every version is a development build.
 
 | Version | Merged | What changed |
 | --- | --- | --- |
+| 0.7.0-dev (25) | January 2, 2027, [PR #37](https://github.com/GoreeCloud/dialer/pull/37) | A new look for the whole app, sliding to answer, own notifications for running and missed calls, and the page When someone calls |
 | 0.6.1-dev (24) | January 1, 2027, [PR #36](https://github.com/GoreeCloud/dialer/pull/36) | Questions and answers in Help and support |
 | 0.6.0-dev (23) | January 1, 2027, [PR #34](https://github.com/GoreeCloud/dialer/pull/34) | Setup guide, two tips, two widgets, the pages Look, Screenshots and Help and support, two animations, and the remaining screens. `SECURITY.md` added |
 | 0.5.0-dev (22) | December 27, 2026, [PR #33](https://github.com/GoreeCloud/dialer/pull/33) | New main screens, call screens and one page for a person |
@@ -16,12 +17,14 @@ What changed in each development version, newest first. The [README](../README.m
 
 ## Security and privacy
 
+- **0.7.0-dev:** two new permissions keep the notification of a running call. Only Android can report a missed call to Dialer. A typed emergency or service number is never replaced by a person.
 - **0.6.0-dev:** with names hidden, the widget Call someone never calls at once. The person comes up in Dialer first. Security problems go privately to GoreeCloud Support.
 - **0.3.7-dev:** with Show who it is when locked turned off, the locked screen shows no name, number or photo. A withheld caller is never shown. The saved family book belongs to one server address, and its sign-in is never sent to another.
 - **0.2.7-dev:** the saved family book is encrypted with a key from Android Keystore.
 
 ## Faults fixed
 
+- **0.7.0-dev:** a running call lost the color and the picture of its notification once it was answered, and a banner could cover the open call screen.
 - **0.6.0-dev:** small drawn shapes had jagged edges on Android 8.
 - **0.3.8-dev:** on Android 12 and later the app stopped when a call was answered.
 

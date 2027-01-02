@@ -81,7 +81,7 @@ internal fun SetupScreen(view: SetupView, actions: MainActions, darkIcons: (Bool
                                 Say("Let calls\nring here", if (view.phoneApp) "Dialer is your phone app. You can change it back at any time." else "Android asks you once. You can change it back at any time.", 45)
                                 if (view.phoneApp) Main("Continue", actions::setupNext) else {
                                     Main("Make Dialer my phone app", actions::phoneApp)
-                                    Box(Modifier.fillMaxWidth().padding(top = 6.dp).heightIn(min = 52.dp).clip(RoundedCornerShape(20.dp)).clickable(role = Role.Button, onClick = actions::setupNext),
+                                    Box(Modifier.fillMaxWidth().padding(top = 6.dp).heightIn(min = 52.dp).clip(RoundedCornerShape(26.dp)).clickable(role = Role.Button, onClick = actions::setupNext),
                                         contentAlignment = Alignment.Center) { Words("Not now", 17, Color.White, FontWeight.SemiBold) }
                                 }
                             }
@@ -145,7 +145,7 @@ private fun Say(title: String, text: String, size: Int) {
 
 @Composable
 private fun Main(text: String, onClick: () -> Unit) {
-    Box(Modifier.fillMaxWidth().heightIn(min = 62.dp).clip(RoundedCornerShape(23.dp)).background(Color.White).clickable(role = Role.Button, onClick = onClick)
+    Box(Modifier.fillMaxWidth().heightIn(min = 62.dp).clip(RoundedCornerShape(31.dp)).background(Color.White).clickable(role = Role.Button, onClick = onClick)
         .padding(horizontal = 16.dp, vertical = 10.dp), contentAlignment = Alignment.Center) { Words(text, 18, Phones.Screen, FontWeight.Bold, lines = 2) }
 }
 
@@ -160,7 +160,7 @@ private fun Permission(line: AccessLine, divided: Boolean, actions: MainActions)
         if (line.allowed) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             Icon(painterResource(R.drawable.ui_check), null, Modifier.size(20.dp), tint = Color(0xFFFFD27A))
             Words("Allowed", 15, Color(0xFFFFD27A), FontWeight.Bold)
-        } else Box(Modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(16.dp)).background(Color.White.copy(alpha = .17f))
+        } else Box(Modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(24.dp)).background(Color.White.copy(alpha = .17f))
             .clickable(role = Role.Button) { actions.allow(line.id) }.semantics { contentDescription = "Allow ${line.title}" }.padding(horizontal = 18.dp), contentAlignment = Alignment.Center) {
             Words("Allow", 16, Color.White, FontWeight.Bold, Modifier.clearAndSetSemantics {})
         }

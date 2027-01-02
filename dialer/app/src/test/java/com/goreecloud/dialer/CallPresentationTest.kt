@@ -38,16 +38,19 @@ class CallPresentationTest {
         assertEquals("04:12", CallPresentation.clock(252_900))
         assertEquals("1:00:01", CallPresentation.clock(3_601_000))
     }
-    @Test fun onlyTwoWordNamesAreStacked() {
-        assertEquals("Nora\nField", CallPresentation.stacked(" Nora  Field "))
-        assertEquals("Nora", CallPresentation.stacked("Nora"))
-        assertEquals("Maria del Mar", CallPresentation.stacked("Maria del Mar"))
+    @Test fun aLabelBecomesASentence() {
+        assertEquals("Calling from a mobile", CallPresentation.from("Mobile"))
+        assertEquals("Calling from work", CallPresentation.from(" Work "))
+        assertEquals("Calling from Summer house", CallPresentation.from("Summer house"))
+        assertEquals("", CallPresentation.from(" ")); assertEquals("", CallPresentation.from(null))
     }
     @Test fun anAnsweredCallNeverUsesTheStyleAndroidRefuses() {
         for (sdk in 26..37) {
-            assertFalse(CallPresentation.systemCallStyle(sdk, ringing = false, fullScreenAllowed = true))
-            assertFalse(CallPresentation.systemCallStyle(sdk, ringing = true, fullScreenAllowed = false))
-            assertEquals(sdk >= 31, CallPresentation.systemCallStyle(sdk, ringing = true, fullScreenAllowed = true))
+            assertFalse(CallPresentation.systemCallStyle(sdk, ringing = false, fullScreenAllowed = true, foreground = false))
+            assertFalse(CallPresentation.systemCallStyle(sdk, ringing = true, fullScreenAllowed = false, foreground = false))
+            assertEquals(sdk >= 31, CallPresentation.systemCallStyle(sdk, ringing = true, fullScreenAllowed = true, foreground = false))
+            assertEquals(sdk >= 31, CallPresentation.systemCallStyle(sdk, ringing = true, fullScreenAllowed = false, foreground = true))
+            assertFalse(CallPresentation.systemCallStyle(sdk, ringing = false, fullScreenAllowed = true, foreground = true))
         }
     }
 }

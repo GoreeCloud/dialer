@@ -27,8 +27,6 @@ import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
-import com.goreecloud.ui.material3.GoreeAccent
-import com.goreecloud.ui.material3.GoreeCloudExpressiveTheme
 import com.goreecloud.ui.material3.GoreeScreenshotMode
 import org.junit.Assert.*
 import org.junit.Before
@@ -77,13 +75,13 @@ class MainScreensTest {
         CallDay("Today", listOf(call("a", nora, CallKind.Missed, "4:12 PM", count = 2), call("b", june, CallKind.Incoming, "1:30 PM", "18 min"), call("c", null, CallKind.Declined, "11:05 AM"))),
         CallDay("Yesterday", listOf(call("d", theo, CallKind.Outgoing, "8:47 PM", "4 min"), call("e", mateo, CallKind.Incoming, "6:20 PM", "52 min")))))
     private val large by lazy { instrumentation.context.assets.open("nora.jpg").use { requireNotNull(BitmapFactory.decodeStream(it)) }.asImageBitmap() }
-    private val missed by lazy { MissedLine(call("m", nora, CallKind.Missed, "4:12 PM", count = 2), "Nora called twice", "Missed at 4:12 PM · Mobile", large, 0xFF4A211B) }
+    private val missed by lazy { MissedLine(call("m", nora, CallKind.Missed, "4:12 PM", count = 2), "Nora called twice", "Missed at 4:12 PM", large, 0xFF3A1A22L) }
     private val one by lazy { PersonView("Nora Field", nora.tint, "NF", large, true, true, listOf(NumberLine("0", "(312) 555-0142", "Mobile"), NumberLine("1", "(312) 555-0197", "Home")),
         listOf(CallBrief(CallKind.Incoming, "Today, 1:30 PM", "18 min", 1080), CallBrief(CallKind.Outgoing, "Friday, 5:02 PM", "41 min", 2460), CallBrief(CallKind.Missed, "Wednesday, 9:15 AM", null, 0)),
-        listOf("Organization" to "Harbor Clinic"), true) }
+        listOf("Organization" to "Harbor Clinic"), true, 0xFF3A1A22L) }
     private val names = listOf("Amara Cole", "Ben Okafor", "Dana Whit", "Elise Hart", "Finn Archer", "Grandma June", "Hugo Bell", "Ines Park", "Leo Marsh", "Mateo Ruiz", "Nora Field", "Owen Lake", "Priya Shah", "Theo Brandt")
     private val people = PeopleView(true, true, false, false, "Everyone", "Updated 10:06 AM", "", listOf(june, nora, theo, mateo), names.mapIndexed { i, name -> person("p$i", name) })
-    private val settings = SettingsView(true, true, false, true, "2 people", "4 numbers do not ring", "Family book and this phone", "Same as phone", "Allowed")
+    private val settings = SettingsView(true, true, false, "Small banner, with Message", "2 people", "4 numbers do not ring", "Family book and this phone", "Same as phone", "Allowed")
 
     private fun show(name: String, view: MainView, dark: Boolean = false, scale: Float = 1f, draft: String = "", tip: Int = 0, check: (MainUi) -> Unit = {}) {
         pressed.clear()
@@ -99,7 +97,7 @@ class MainScreensTest {
                     setPadding(0, space, 0, space)
                     setContent {
                         CompositionLocalProvider(LocalConfiguration provides shown, LocalDensity provides Density(LocalDensity.current.density, scale)) {
-                            GoreeCloudExpressiveTheme(accent = GoreeAccent.Lagoon, dynamicWallpaperColors = false, reduceMotion = true) { MainScreen(ui, actions) }
+                            DialerTheme(reduceMotion = true) { MainScreen(ui, actions) }
                         }
                     }
                 })
@@ -127,7 +125,6 @@ class MainScreensTest {
         rule.onNodeWithContentDescription("6, MNO").performClick(); did("typed")
         assertEquals("6", ui.draft.text)
         rule.onNodeWithContentDescription("Place phone call").assertIsDisplayed().performClick(); did("call")
-        rule.onNodeWithContentDescription("Voicemail").assertDoesNotExist()
         rule.onNodeWithTag("tab-recents").performClick(); did("tab:recents")
     }
     @Test fun keypadInDarkOpensVoicemailAndSettings() = show("keypad-dark", MainView("keypad", keypad = keypad), dark = true) {
@@ -140,12 +137,22 @@ class MainScreensTest {
     }
     @Test fun findingSomeoneWhileTyping() = show("typing", MainView("keypad", keypad = typed), draft = "667") {
         rule.onNodeWithText("Moss Hardware").performClick(); did("useMatch:m1")
-        rule.onNodeWithContentDescription("Call Harbor Clinic").performClick(); did("callPerson:m2")
+        rule.onNodeWithContentDescription("Place phone call").performClick(); did("call")
         rule.onNodeWithContentDescription("Delete last digit").performClick(); did("typed")
-        rule.onNodeWithContentDescription("Save as a new contact").performClick(); did("saveTyped")
+    }
+    @Test fun theCallButtonNamesTheOnlyPersonWhoFits() = show("typing-one", MainView("keypad", keypad = one()), draft = "312 555 01") {
+        rule.onNodeWithContentDescription("Place phone call").assertDoesNotExist()
+        rule.onNodeWithContentDescription("Call Nora Field").assertIsDisplayed().performClick(); did("callPerson:m0")
+        rule.onNodeWithContentDescription("Call Nora Field").performSemanticsAction(SemanticsActions.OnLongClick); did("chooseSim")
+    }
+    @Test fun theCallButtonNamesSomebodyInDark() = show("typing-one-dark", MainView("keypad", keypad = one()), dark = true, draft = "312 555 01")
+    private fun one() = nora.copy(id = "m0", detail = "(312) 555-0142", detailMark = 0..11).let { keypad.copy(matches = listOf(it), direct = it) }
+    @Test fun aNumberNobodyHasCanBeSaved() = show("typing-nobody", MainView("keypad", keypad = keypad), draft = "4155550123") {
+        rule.onNodeWithText("Save as a new contact").assertIsDisplayed().performClick(); did("saveTyped")
+        rule.onNodeWithContentDescription("Place phone call").performClick(); did("call")
     }
     @Test fun keypadWithLargeTextKeepsEveryKey() = show("keypad-large-text", MainView("keypad", keypad = typed), scale = 2f, draft = "+13125550142") {
-        for (key in listOf("1. Hold for voicemail", "5, JKL. Hold for Theo Brandt", "9, WXYZ", "Star", "Zero. Hold for plus", "Pound", "Place phone call", "Call using SIM", "Delete last digit"))
+        for (key in listOf("1. Hold for voicemail", "5, JKL. Hold for Theo Brandt", "9, WXYZ", "Star", "Zero. Hold for plus", "Pound", "Place phone call", "Voicemail", "Delete last digit"))
             rule.onNodeWithContentDescription(key).assertIsDisplayed()
     }
     @Test fun returningToACall() = show("keypad-in-call", MainView("keypad", callGoingOn = true, keypad = keypad)) { rule.onNodeWithText("Return to call").performClick(); did("returnToCall") }
@@ -161,26 +168,28 @@ class MainScreensTest {
         rule.onNodeWithContentDescription("Search calls").performClick(); did("searchCalls:true")
     }
     @Test fun callsPutTheMissedCallerOnTop() = show("recents-missed", MainView("recents", recents = recents.copy(missed = missed))) {
-        rule.onNodeWithText("Nora called twice").assertIsDisplayed()
+        rule.onNodeWithContentDescription("Nora called twice").assertIsDisplayed()
         rule.onNodeWithContentDescription("Call Nora Field back").assertIsDisplayed().performClick(); did("callBack:m")
         rule.onNodeWithText("Message").performClick(); did("message:m")
         rule.onNodeWithContentDescription("Settings").performClick(); did("page:")
     }
     @Test fun aMissedCallerWithoutAPhotoGetsTheirColor() = show("recents-missed-color", MainView("recents", recents = recents.copy(
-        missed = missed.copy(call = call("m", theo, CallKind.Missed, "4:12 PM"), title = "Theo called", photo = null)))) { rule.onNodeWithText("Theo called").assertIsDisplayed() }
+        missed = missed.copy(call = call("m", theo, CallKind.Missed, "4:12 PM"), title = "Theo called", photo = null)))) { rule.onNodeWithContentDescription("Theo called").assertIsDisplayed() }
     @Test fun aMissedNumberNobodyKnows() = show("recents-missed-unknown", MainView("recents", recents = recents.copy(
-        missed = missed.copy(call = call("m", null, CallKind.Missed, "4:12 PM"), title = "(312) 555-0188 called", photo = null))), dark = true) { rule.onNodeWithText("(312) 555-0188 called").assertIsDisplayed() }
+        missed = missed.copy(call = call("m", null, CallKind.Missed, "4:12 PM"), title = "(312) 555-0188 called", photo = null))), dark = true) { rule.onNodeWithContentDescription("(312) 555-0188 called").assertIsDisplayed() }
     @Test fun theMissedCallerWithLargeText() = show("recents-missed-large-text", MainView("recents", recents = recents.copy(missed = missed)), scale = 2f) {
-        rule.onNodeWithText("Nora called twice").assertIsDisplayed()
+        rule.onNodeWithContentDescription("Nora called twice").assertIsDisplayed()
         rule.onNodeWithContentDescription("Call Nora Field back").assertIsDisplayed()
     }
     @Test fun howManyCalls() = show("recents-counts", MainView("recents", recents = recents.copy(days = recents.days.take(1)))) { rule.onNodeWithText("How many calls").performClick(); did("callCounts") }
 
     @Test fun aPersonCanBeCalledWrittenToAndStarred() = show("person", MainView("person", person = one)) {
         rule.onNodeWithText("Call mobile").assertIsDisplayed()
+        rule.onNodeWithText("Called you, 18 min").assertIsDisplayed()
         rule.onNodeWithContentDescription("Call Nora Field").performClick(); did("callNumber:0")
         rule.onNodeWithContentDescription("Remove from favorites").performClick(); did("star")
         rule.onNodeWithContentDescription("More").performClick(); did("personMenu")
+        rule.onNodeWithText("All calls with Nora").performScrollTo().performClick(); did("allCallsOfPerson")
         rule.onNodeWithContentDescription("Message (312) 555-0197").performScrollTo().performClick(); did("messageNumber:1")
         rule.onNodeWithText("Harbor Clinic").performScrollTo().assertIsDisplayed()
         rule.onNodeWithContentDescription("Back").performScrollTo().performClick(); did("back")
@@ -193,7 +202,7 @@ class MainScreensTest {
         rule.onNodeWithContentDescription("Add to favorites").performClick(); did("star")
     }
     @Test fun aNumberNobodyKnowsIsGrayByDayToo() = show("recents-missed-unknown-light", MainView("recents", recents = recents.copy(
-        missed = missed.copy(call = call("m", null, CallKind.Missed, "4:12 PM"), title = "(312) 555-0188 called", photo = null)))) { rule.onNodeWithText("(312) 555-0188 called").assertIsDisplayed() }
+        missed = missed.copy(call = call("m", null, CallKind.Missed, "4:12 PM"), title = "(312) 555-0188 called", photo = null)))) { rule.onNodeWithContentDescription("(312) 555-0188 called").assertIsDisplayed() }
     @Test fun aPersonWithLargeText() = show("person-large-text", MainView("person", person = one), scale = 2f) { rule.onNodeWithContentDescription("Call Nora Field").performScrollTo().assertIsDisplayed() }
 
     @Test fun recentsInDark() = show("recents-dark", MainView("recents", recents = recents), dark = true)
@@ -217,17 +226,19 @@ class MainScreensTest {
     }
 
     @Test fun peopleOpenCallAndSearch() = show("people", MainView("contacts", people = people)) {
-        rule.onNodeWithText("Everyone").performClick(); did("chooseSource")
         rule.onNodeWithText("Amara Cole").performClick(); did("openPerson:p0")
         rule.onNodeWithText("Amara Cole").performSemanticsAction(SemanticsActions.OnLongClick); did("morePerson:p0")
-        rule.onNodeWithContentDescription("Call Amara Cole").performClick(); did("callPerson:p0")
         rule.onNodeWithContentDescription("New contact").performClick(); did("newPerson")
         rule.onNodeWithContentDescription("Search names and numbers").performTextInput("n"); did("peopleTerm:n")
     }
+    @Test fun peopleSayWhoIsLeftOut() = show("people-one-book", MainView("contacts", people = people.copy(source = "Family book", people = people.people.take(3), favorites = emptyList()))) {
+        rule.onNodeWithText("Family book").assertIsDisplayed().performClick(); did("chooseSource")
+        rule.onNodeWithContentDescription("Open Contacts").performClick(); did("openContacts")
+    }
     @Test fun theLetterIndexStaysBesideTheNames() = show("people-index", MainView("contacts", people = people)) {
         val index = rule.onNodeWithTag("letters").fetchSemanticsNode().boundsInRoot
-        val source = rule.onNodeWithText("Everyone").fetchSemanticsNode().boundsInRoot
-        assertTrue("The index covers what is above the names", index.top >= source.bottom - 1f)
+        val above = rule.onNodeWithContentDescription("Call Grandma June").fetchSemanticsNode().boundsInRoot
+        assertTrue("The index covers what is above the names", index.top >= above.bottom - 1f)
         // Half way down the index is half way through the letters.
         rule.onNodeWithTag("letters").performTouchInput { click(center) }
         rule.waitForIdle()
@@ -251,7 +262,7 @@ class MainScreensTest {
     @Test fun settingsList() = show("settings", MainView("settings", settings = settings)) {
         rule.onNodeWithText("Change").performClick(); did("phoneApp")
         rule.onNodeWithText("Quiet callers").performScrollTo().performClick(); did("page:screening")
-        rule.onNodeWithText("Full-screen photos").performScrollTo().performClick(); did("fullPhoto:false")
+        rule.onNodeWithText("When someone calls").performScrollTo().performClick(); did("page:calls")
         rule.onNodeWithTag("tab-keypad").assertDoesNotExist()
     }
     @Test fun settingsInDarkBeforeTheFirstSetup() = show("settings-dark", MainView("settings", settings = settings.copy(phoneApp = false, declined = true)), dark = true) {
@@ -270,13 +281,27 @@ class MainScreensTest {
         rule.onNodeWithContentDescription("1, voicemail").performClick(); did("voicemail")
     }
     @Test fun speedDialPageInDark() = show("settings-speed-dark", MainView("settings", "speed", speed = (2..9).map { SpeedLine(it, when (it) { 2 -> june; 5 -> theo; 7 -> nora; else -> null }) }), dark = true)
-    @Test fun lookPage() = show("settings-look", MainView("settings", "look", look = LookView(AppTheme.Phone, true, true, true))) {
+    @Test fun lookPage() = show("settings-look", MainView("settings", "look", look = LookView(AppTheme.Phone, true, true))) {
         rule.onNodeWithText("Dark").performClick(); did("theme:Dark")
-        rule.onNodeWithText("Show who it is when locked").performScrollTo().performClick(); did("showWhenLocked:false")
+        rule.onNodeWithText("Full-screen photos").performScrollTo().performClick(); did("fullPhoto:false")
         rule.onNodeWithText("Names in widgets").performScrollTo().performClick(); did("widgetNames:false")
     }
-    @Test fun lookPageInDark() = show("settings-look-dark", MainView("settings", "look", look = LookView(AppTheme.Dark, true, false, true)), dark = true)
-    @Test fun lookPageWithLargeText() = show("settings-look-large-text", MainView("settings", "look", look = LookView(AppTheme.Light, true, true, true)), scale = 2f) { rule.onNodeWithText("Dark").assertIsDisplayed() }
+    private fun options(full: Boolean = false) = MainView("settings", "calls", options = OptionsView(full, full, true, ExtraButton.Message, true, true, 10, face))
+    @Test fun whenSomeoneCalls() = show("settings-calls", options()) {
+        rule.onNodeWithText("Full screen").performClick(); did("fullWhenInUse:true")
+        rule.onNodeWithText("Answer by").performClick(); did("answerByTap:true")
+        rule.onNodeWithText("Show who it is when locked").performScrollTo().performClick(); did("showWhenLocked:false")
+        rule.onNodeWithText("Extra button").performScrollTo().performClick(); did("extraButton")
+        rule.onNodeWithText("Mute and Speaker").performScrollTo().performClick(); did("callButtons:false")
+        rule.onNodeWithText("Missed calls").performScrollTo().performClick(); did("missedNotice:false")
+        rule.onNodeWithText("10 minutes").performScrollTo().performClick(); did("reminder")
+        rule.onNodeWithText("Ringtone and vibration").performScrollTo().performClick(); did("sounds")
+        rule.onNodeWithText("Try it with a test call").performScrollTo().performClick(); did("tryCall")
+    }
+    @Test fun whenSomeoneCallsInDark() = show("settings-calls-dark", options(true).let { it.copy(options = it.options!!.copy(face = null)) }, dark = true) { rule.onNodeWithText("Buttons").assertIsDisplayed() }
+    @Test fun whenSomeoneCallsWithLargeText() = show("settings-calls-large-text", options(), scale = 2f) { rule.onNodeWithText("Try it with a test call").performScrollTo().assertIsDisplayed() }
+    @Test fun lookPageInDark() = show("settings-look-dark", MainView("settings", "look", look = LookView(AppTheme.Dark, true, true)), dark = true)
+    @Test fun lookPageWithLargeText() = show("settings-look-large-text", MainView("settings", "look", look = LookView(AppTheme.Light, true, true)), scale = 2f) { rule.onNodeWithText("Dark").assertIsDisplayed() }
     @Test fun screenshotsPage() = show("settings-screenshots", MainView("settings", "screenshots", screenshots = ScreenshotsView(GoreeScreenshotMode.Always, false, true, true))) {
         rule.onNodeWithText("Block").performClick(); did("screenshots:Block")
         rule.onNodeWithText("Allow there too").performScrollTo().performClick(); did("signInScreenshots:true")
