@@ -6,4 +6,5 @@
     <string name="widget_missed_name">Missed calls</string>
     <string name="widget_missed_about">Who called while you were busy, and a button to call back</string>
     <string name="widget_call_back">Call back</string>
+    <string name="notice_message">Message</string>
 </resources>

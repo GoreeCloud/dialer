@@ -16,12 +16,11 @@ internal object CallPresentation {
         presentationAllowed && (shownWhenLocked || (unlocked && ringing))
 
     /**
-     * Android 12 and later refuse its own call style, and stop the app, unless the notification may
-     * open in full screen or belongs to a foreground service. This service is neither once a call
-     * is answered, so only a ringing call that may open in full screen uses that style.
+     * Android 12 and later refuse its own call style, and stop the app, unless the notification belongs to a
+     * foreground service, or the call rings and may open in full screen.
      */
-    fun systemCallStyle(sdk: Int, ringing: Boolean, fullScreenAllowed: Boolean): Boolean =
-        sdk >= 31 && ringing && fullScreenAllowed
+    fun systemCallStyle(sdk: Int, ringing: Boolean, fullScreenAllowed: Boolean, foreground: Boolean): Boolean =
+        sdk >= 31 && (foreground || (ringing && fullScreenAllowed))
 
     fun elapsedMillis(now: Long, connectedAt: Long): Long? =
         if (connectedAt <= 0L || connectedAt > now) null
@@ -34,9 +33,11 @@ internal object CallPresentation {
         else String.format(Locale.ROOT, "%02d:%02d", seconds / 60, seconds % 60)
     }
 
-    /** "Nora Field" becomes two lines. One word, or more than two, wraps by itself. */
-    fun stacked(name: String): String {
-        val words = name.trim().split(Regex("\\s+"))
-        return if (words.size == 2) words.joinToString("\n") else words.joinToString(" ")
+    /** "Calling from a mobile", from what the contact says about the number. Without a label there is nothing to say. */
+    fun from(label: String?): String = when (val plain = label?.trim().orEmpty().lowercase(Locale.ROOT)) {
+        "" -> ""
+        "mobile" -> "Calling from a mobile"
+        "home", "work" -> "Calling from $plain"
+        else -> "Calling from ${label?.trim()}"
     }
 }

@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <!-- Exact Lagoon roles from the GoreeCloud UI 1.3.0 library. Update them together with it.
-         The canvas is Dialer's own, from the drawings approved on December 27, 2026. -->
-    <color name="canvas">#081214</color>
+         The canvas is Dialer's own, from the drawings approved on January 1, 2027. -->
+    <color name="canvas">#0A1719</color>
     <color name="surface">#1C1C1C</color>
     <color name="surface_tonal">#292929</color>
     <color name="brand">#8BE7F1</color>

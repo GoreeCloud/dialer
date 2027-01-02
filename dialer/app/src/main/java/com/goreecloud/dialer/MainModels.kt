@@ -32,7 +32,8 @@ internal data class CallLine(
 internal data class MissedLine(val call: CallLine, val title: String, val detail: String, val photo: ImageBitmap? = null, val ground: Long = 0xFF1C2628L)
 internal data class CallDay(val title: String, val calls: List<CallLine>)
 
-internal data class KeypadView(val matches: List<PersonLine>, val favorites: List<PersonLine>, val speed: Map<Int, PersonLine>)
+/** [direct] is the one person the Call button offers, when what was typed can only mean them. */
+internal data class KeypadView(val matches: List<PersonLine>, val favorites: List<PersonLine>, val speed: Map<Int, PersonLine>, val direct: PersonLine? = null)
 internal data class RecentsView(val allowed: Boolean, val loading: Boolean, val failed: Boolean, val any: Boolean,
     val filter: String, val searching: Boolean, val term: String, val days: List<CallDay>, val missed: MissedLine? = null)
 internal data class PeopleView(val allowed: Boolean, val connected: Boolean, val loading: Boolean, val failed: Boolean,
@@ -43,13 +44,20 @@ internal data class NumberLine(val id: String, val number: String, val label: St
 internal data class CallBrief(val kind: CallKind, val moment: String, val length: String?, val seconds: Long)
 /** One person. [calls] is null while Dialer may not read the call history. */
 internal data class PersonView(val name: String, val tint: PersonTint, val initials: String?, val photo: ImageBitmap?, val favorite: Boolean, val canStar: Boolean,
-    val numbers: List<NumberLine>, val calls: List<CallBrief>?, val facts: List<Pair<String, String>>, val hasMore: Boolean)
+    val numbers: List<NumberLine>, val calls: List<CallBrief>?, val facts: List<Pair<String, String>>, val hasMore: Boolean,
+    /** The dark color of the photo itself. */
+    val ground: Long = 0xFF1C2628L)
 
-internal data class SettingsView(val phoneApp: Boolean, val phoneAppPossible: Boolean, val declined: Boolean, val fullPhoto: Boolean,
+internal data class SettingsView(val phoneApp: Boolean, val phoneAppPossible: Boolean, val declined: Boolean, val options: String,
     val speedDial: String, val quiet: String, val source: String, val look: String, val screenshots: String)
 /** How Dialer looks: like the phone, or always light or dark. */
 internal enum class AppTheme(val title: String, val spoken: String) { Phone("Same as phone", "Same as phone"), Light("Light", "Always light"), Dark("Dark", "Always dark") }
-internal data class LookView(val theme: AppTheme, val fullPhoto: Boolean, val whenLocked: Boolean, val widgetNames: Boolean)
+internal data class LookView(val theme: AppTheme, val fullPhoto: Boolean, val widgetNames: Boolean)
+/** What the third button beside Answer and Decline does. */
+internal enum class ExtraButton(val title: String) { Message("Message"), Silence("Silence"), None("None") }
+/** When someone calls. [remind] is in minutes, 0 for never. [face] is only for the small picture on the page. */
+internal data class OptionsView(val full: Boolean, val tap: Boolean, val whenLocked: Boolean, val extra: ExtraButton, val callButtons: Boolean,
+    val missed: Boolean, val remind: Int, val face: ImageBitmap? = null)
 internal data class ScreenshotsView(val mode: GoreeScreenshotMode, val signIn: Boolean, val inRecents: Boolean, val canHide: Boolean)
 internal data class HelpView(val version: String)
 internal data class AccessLine(val id: String, @DrawableRes val icon: Int, val title: String, val detail: String, val allowed: Boolean)
@@ -70,7 +78,7 @@ internal data class MainView(
     val keypad: KeypadView? = null, val recents: RecentsView? = null, val people: PeopleView? = null,
     val person: PersonView? = null,
     val settings: SettingsView? = null, val access: AccessView? = null, val speed: List<SpeedLine>? = null,
-    val quiet: QuietView? = null, val source: SourceView? = null, val look: LookView? = null,
+    val quiet: QuietView? = null, val source: SourceView? = null, val look: LookView? = null, val options: OptionsView? = null,
     val screenshots: ScreenshotsView? = null, val help: HelpView? = null, val setup: SetupView? = null)
 
 internal class MainUi {
@@ -130,6 +138,15 @@ internal interface MainActions {
     fun star()
     fun personMenu()
     fun fullPhoto(on: Boolean)
+    fun allCallsOfPerson()
+    fun fullWhenInUse(on: Boolean)
+    fun answerByTap(on: Boolean)
+    fun extraButton()
+    fun callButtons(on: Boolean)
+    fun missedNotice(on: Boolean)
+    fun reminder()
+    fun sounds()
+    fun tryCall()
     fun typeNumberForSpeedDial()
     fun phoneApp()
     fun appInfo()

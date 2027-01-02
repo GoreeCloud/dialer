@@ -114,7 +114,7 @@ private val travel = CubicBezierEasing(.4f, 0f, .3f, 1f)
 
 /** While the call connects: three dots travel from the front phone to the other one. Drawn for Dialer, approved December 27, 2026. */
 @Composable
-internal fun ConnectingPhones(modifier: Modifier = Modifier) {
+internal fun ConnectingPhones(modifier: Modifier = Modifier, dots: Boolean = true) {
     val run = loop(1800)
     Canvas(modifier) {
         val now = run.value
@@ -125,7 +125,7 @@ internal fun ConnectingPhones(modifier: Modifier = Modifier) {
                 withTransform({ rotate(-2.5f * lean, Offset(22f, 110f)) }) { back(Offset(10f, 63f), -14f, 1f) }
                 withTransform({ rotate(2.5f * lean, Offset(108f, 118f)) }) { front(Offset(108f, 72f), 10f, 1f) { callButton(4f, 1f + .08f * wave((now / .6f).coerceAtMost(1f))) } }
             }
-            for (index in 0..2) {
+            if (dots) for (index in 0..2) {
                 // Shifted, so that the three are on their way in the very first picture too.
                 val at = (now + .3f + index * .2f) % 1f
                 val go = travel.transform(at)

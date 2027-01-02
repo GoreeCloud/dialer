@@ -2,20 +2,18 @@ package com.goreecloud.dialer
 
 import android.app.KeyguardManager
 import android.app.Notification
-import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
-import android.app.Person
-import android.content.Context
 import android.content.Intent
-import android.graphics.drawable.Icon
+import android.content.pm.ServiceInfo
 import android.net.Uri
-import android.telecom.CallAudioState
 import android.os.Build
 import android.os.OutcomeReceiver
+import android.os.PowerManager
+import android.telecom.Call
+import android.telecom.CallAudioState
 import android.telecom.CallEndpoint
 import android.telecom.CallEndpointException
-import android.telecom.Call
 import android.telecom.InCallService
 import android.telecom.TelecomManager
 
@@ -75,19 +73,16 @@ class PhoneInCallService : InCallService() {
 
     override fun onCreate() {
         super.onCreate()
-        notifications.createNotificationChannel(
-            NotificationChannel(CHANNEL, "Telephone calls", NotificationManager.IMPORTANCE_HIGH).apply {
-                description = "Incoming and active phone calls"
-                lockscreenVisibility = Notification.VISIBILITY_PRIVATE
-                setSound(null, null) // Telecom/system owns call ringing.
-            }
-        )
+        CallNotice.channels(this)
         CallSession.bind(this)
     }
 
     override fun onCallAdded(call: Call) {
         super.onCallAdded(call)
         CallSession.add(this, call)
+        // While the phone is in use Android shows a banner. Filling the screen is the person's own choice.
+        if (call.state == Call.STATE_RINGING && opensByItself()) startActivity(Intent(this, DialerActivity::class.java)
+            .putExtra(DialerActivity.EXTRA_CALL_SCREEN, true).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP))
     }
 
     override fun onCallRemoved(call: Call) {
@@ -113,72 +108,94 @@ class PhoneInCallService : InCallService() {
     override fun onDestroy() {
         // A replaced Telecom service must not cancel its successor's ongoing
         // notification. CallSession.unbind() applies the same owner guard.
-        if (CallSession.service === this) notifications.cancel(NOTIFICATION_ID)
+        if (CallSession.service === this) takeDown()
         availableEndpoints = emptyList()
         selectedEndpoint = null
         CallSession.unbind(this)
         super.onDestroy()
     }
 
+    private fun opensByItself(): Boolean = CallLook(this).fullWhenInUse &&
+        getSystemService(KeyguardManager::class.java)?.isKeyguardLocked == false && getSystemService(PowerManager::class.java)?.isInteractive == true
+
+    private fun takeDown() {
+        stopForeground(STOP_FOREGROUND_REMOVE)
+        notifications.cancel(CallNotice.CALL_ID)
+    }
+
     fun refreshNotification() {
         if (CallSession.service !== this) return
         val call = CallSession.foreground()
-        if (call == null) {
-            notifications.cancel(NOTIFICATION_ID)
-            return
-        }
+        if (call == null) { takeDown(); return }
         val ringing = call.state == Call.STATE_RINGING
         val token = CallSession.token(call) ?: return
-        val open = PendingIntent.getActivity(
-            this, 0,
-            Intent(this, DialerActivity::class.java)
-                .putExtra(DialerActivity.EXTRA_CALL_SCREEN, true)
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP),
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
-        val person = callerFor(call, token, ringing)
-        val builder = Notification.Builder(this, CHANNEL)
-            .setSmallIcon(R.drawable.ic_phone)
-            .setColor(getColor(R.color.brand))
-            .setContentTitle(person?.name ?: if (ringing) "Incoming phone call" else "Phone call")
-            .setContentText(if (ringing) "Answer or decline" else "Tap for call controls")
-            .setCategory(Notification.CATEGORY_CALL)
-            .setVisibility(Notification.VISIBILITY_PRIVATE)
-            .setOngoing(true)
-            .setContentIntent(open)
-            .setPriority(Notification.PRIORITY_HIGH)
-        val publicVersion = Notification.Builder(this, CHANNEL)
-            .setSmallIcon(R.drawable.ic_phone)
-            .setContentTitle("Phone call")
-            .setVisibility(Notification.VISIBILITY_PUBLIC)
-            .build()
-        builder.setPublicVersion(publicVersion)
-        val decline = actionIntent(CallActionReceiver.DECLINE, 11, token)
-        val answer = actionIntent(CallActionReceiver.ANSWER, 12, token)
-        val hangup = actionIntent(CallActionReceiver.END, 13, token)
-        // Android 14+ user/system may deny full-screen access; the ordinary notification stays.
-        val fullscreenAllowed = Build.VERSION.SDK_INT < 34 || notifications.canUseFullScreenIntent()
-        person?.thumb?.let { builder.setLargeIcon(it) }
-        if (Build.VERSION.SDK_INT >= 31 && CallPresentation.systemCallStyle(Build.VERSION.SDK_INT, ringing, fullscreenAllowed)) {
-            // Native CallStyle is system-ranked on Android 12+. It names a saved contact only when
-            // CallPresentation allows it; everybody else stays "Phone call".
-            val caller = Person.Builder().setName(person?.name ?: "Phone call")
-                .apply { person?.thumb?.let { setIcon(Icon.createWithBitmap(it)) } }.build()
-            builder.setStyle(Notification.CallStyle.forIncomingCall(caller, decline, answer))
-        } else if (ringing) {
-            builder.addAction(Notification.Action.Builder(null, "Decline", decline).build())
-            builder.addAction(Notification.Action.Builder(null, "Answer", answer).build())
-        } else {
-            builder.addAction(Notification.Action.Builder(null, "End call", hangup).build())
+        val face = callerFor(call, token, ringing)
+        val look = CallLook(this)
+        val locked = getSystemService(KeyguardManager::class.java)?.isKeyguardLocked != false
+        val ground = when {
+            face?.photo != null -> face.ground.toInt()
+            face != null -> PersonTint.of(face.name).dark.toInt()
+            locked && !look.showWhenLocked -> CallNotice.TEAL
+            else -> CallNotice.GRAPHITE
         }
-        if (ringing && fullscreenAllowed) builder.setFullScreenIntent(open, true)
+        val notice = CallNotice(ringing, face?.name,
+            if (ringing) CallPresentation.from(face?.label).ifBlank { "Answer or decline" } else "Tap for call controls",
+            face?.photo?.let { MissedNotice.round(it, null, PersonTint.Unknown, (72 * resources.displayMetrics.density).toInt()) }, ground,
+            if (call.state == Call.STATE_ACTIVE) call.details?.connectTimeMillis ?: 0 else 0, extras(call, token, ringing, look), CallNotice.openCall(this),
+            CallNotice.tell(this, CallActionReceiver.DECLINE, 11, token), CallNotice.tell(this, CallActionReceiver.ANSWER, 12, token), CallNotice.tell(this, CallActionReceiver.END, 13, token))
+        // Android 14+ user/system may deny full-screen access; the ordinary notification stays.
+        val fullScreen = Build.VERSION.SDK_INT < 34 || notifications.canUseFullScreenIntent()
+        val covered = ringing && opensByItself()
         try {
-            notifications.notify(NOTIFICATION_ID, builder.build())
-        } catch (_: RuntimeException) {
+            val built = notice.build(this, foreground = true, fullScreen = fullScreen, covered = covered)
+            if (Build.VERSION.SDK_INT >= 29) startForeground(CallNotice.CALL_ID, built, ServiceInfo.FOREGROUND_SERVICE_TYPE_PHONE_CALL) else startForeground(CallNotice.CALL_ID, built)
+        } catch (refused: RuntimeException) {
+            android.util.Log.w("Dialer", "Android did not let the call keep its own notification: ${refused.javaClass.simpleName}")
             // A revoked permission, or a notification Android refuses, must never end the app during
             // a call. The call screen and Telecom keep working without it.
-            android.util.Log.w("Dialer", "Android refused the call notification.")
+            try { notifications.notify(CallNotice.CALL_ID, notice.build(this, foreground = false, fullScreen = fullScreen, covered = covered)) }
+            catch (_: RuntimeException) { android.util.Log.w("Dialer", "Android refused the call notification.") }
         }
+    }
+
+    private fun extras(call: Call, token: String, ringing: Boolean, look: CallLook): List<Notification.Action> {
+        if (!ringing) return if (!look.callButtons || call.state != Call.STATE_ACTIVE) emptyList() else buildList {
+            add(CallNotice.action(this@PhoneInCallService, if (muted()) R.drawable.call_mic_off else R.drawable.call_mic, if (muted()) "Unmute" else "Mute", CallNotice.tell(this@PhoneInCallService, CallActionReceiver.MUTE, 14, token)))
+            speaker()?.let { on -> add(CallNotice.action(this@PhoneInCallService, R.drawable.call_volume, if (on) "Speaker off" else "Speaker", CallNotice.tell(this@PhoneInCallService, CallActionReceiver.SPEAKER, 15, token))) }
+        }
+        return when (look.extraButton) {
+            ExtraButton.None -> emptyList()
+            ExtraButton.Silence -> listOf(CallNotice.action(this, R.drawable.ui_bell_off, "Silence", CallNotice.tell(this, CallActionReceiver.SILENCE, 16, token)))
+            ExtraButton.Message -> if (call.details?.handlePresentation != TelecomManager.PRESENTATION_ALLOWED || call.details?.handle?.schemeSpecificPart.isNullOrBlank()) emptyList()
+                else listOf(CallNotice.action(this, R.drawable.ui_message, "Message", PendingIntent.getActivity(this, 17, Intent(this, CallMessageActivity::class.java)
+                    .setData(Uri.parse("goreecloud-dialer://call-action/$token/17")).putExtra(CallActionReceiver.EXTRA_CALL_TOKEN, token)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)))
+        }
+    }
+
+    private fun muted(): Boolean = if (Build.VERSION.SDK_INT >= 34) mutedOnModernAndroid else callAudioState?.isMuted ?: false
+
+    /** Whether the loudspeaker is on, or null when Android has not said that there is one. */
+    private fun speaker(): Boolean? = if (Build.VERSION.SDK_INT >= 34) {
+        if (availableEndpoints.none { it.endpointType == CallEndpoint.TYPE_SPEAKER }) null else selectedEndpoint?.endpointType == CallEndpoint.TYPE_SPEAKER
+    } else callAudioState?.let { if (it.supportedRouteMask and CallAudioState.ROUTE_SPEAKER == 0) null else it.route == CallAudioState.ROUTE_SPEAKER }
+
+    fun toggleMute() { try { setMuted(!muted()); CallSession.changed() } catch (_: RuntimeException) { } }
+
+    fun toggleSpeaker() {
+        val on = speaker() ?: return
+        try {
+            if (Build.VERSION.SDK_INT >= 34) {
+                // Back to earbuds or a headset when there are any, and to the ear otherwise.
+                val quiet = listOf(CallEndpoint.TYPE_BLUETOOTH, CallEndpoint.TYPE_WIRED_HEADSET, CallEndpoint.TYPE_EARPIECE)
+                val next = if (!on) availableEndpoints.firstOrNull { it.endpointType == CallEndpoint.TYPE_SPEAKER }
+                    else quiet.firstNotNullOfOrNull { type -> availableEndpoints.firstOrNull { it.endpointType == type } }
+                next?.let { selectEndpoint(it) {} }
+            } else {
+                setAudioRoute(if (on) CallAudioState.ROUTE_WIRED_OR_EARPIECE else CallAudioState.ROUTE_SPEAKER)
+                CallSession.changed()
+            }
+        } catch (_: RuntimeException) { }
     }
 
     /** The saved contact on this call, or null when nobody may be named here. */
@@ -189,21 +206,5 @@ class PhoneInCallService : InCallService() {
         val unlocked = getSystemService(KeyguardManager::class.java)?.isKeyguardLocked == false
         val named = CallPresentation.nameInNotification(unlocked, ringing, shared, CallLook(this).showWhenLocked)
         return CallerFaces.face(token)?.takeIf { named && it.name != null }
-    }
-
-    private fun actionIntent(action: String, code: Int, token: String): PendingIntent =
-        PendingIntent.getBroadcast(
-            this, code,
-            Intent(this, CallActionReceiver::class.java)
-                .setAction(action)
-                // Intent extras do not participate in PendingIntent identity; data does.
-                .setData(Uri.parse("goreecloud-dialer://call-action/$token/$code"))
-                .putExtra(CallActionReceiver.EXTRA_CALL_TOKEN, token),
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
-
-    companion object {
-        private const val CHANNEL = "calls"
-        private const val NOTIFICATION_ID = 3001
     }
 }

@@ -47,6 +47,22 @@ for node in re.findall(r"<node [^>]*>", sys.stdin.read()):
   # shellcheck disable=SC2086
   adb_target shell input tap $bounds
 }
+# Pulls the green part of the slider from its place to the right end, as a thumb does.
+slide_answer() {
+  local bounds a b y
+  bounds="$(tree | python3 -c '
+import re, sys
+for node in re.findall(r"<node [^>]*>", sys.stdin.read()):
+    if "content-desc=\"Answer\"" in node:
+        print(*re.search(r"bounds=\"\[(\d+),(\d+)\]\[(\d+),(\d+)\]\"", node).groups())
+        break
+')"
+  read -r a t b u <<< "$bounds"
+  [[ "$a" =~ ^[0-9]+$ ]] || { printf 'No slider to answer\n' >&2; exit 1; }
+  y=$(( (t + u) / 2 ))
+  adb_target shell input swipe $(( a + 120 )) "$y" $(( b - 20 )) "$y" 500
+}
+notices() { adb_target shell dumpsys notification --noredact | tr -d '\r' | sed -n "/NotificationRecord.*pkg=$package /,/NotificationRecord.*pkg=/p"; }
 hang_up() { adb_target emu gsm cancel "$number" >/dev/null 2>&1 || true; }
 unlock() { adb_target shell locksettings clear --old 2580 >/dev/null 2>&1 || true; }
 trap 'hang_up; unlock' EXIT
@@ -73,14 +89,23 @@ adb_target shell locksettings set-pin 2580 >/dev/null
 adb_target shell input keyevent KEYCODE_SLEEP
 sleep 2
 adb_target emu gsm call "$number" >/dev/null
-expect locked "Nora Field" "Incoming call, phone locked" "Decline" "Answer"
+expect locked "Nora Field" "Decline" "Answer" "Silence"
 sleep 2; shot locked; colors locked --photo
-hang_up; sleep 3
+hang_up; sleep 6
 
-# 2. Phone in use on the home screen: Android shows its own banner.
+# Android hands the missed call to Dialer, which names the caller. The number stays out of sight.
 adb_target shell locksettings clear --old 2580 >/dev/null
 adb_target shell input keyevent KEYCODE_WAKEUP
 adb_target shell wm dismiss-keyguard
+missed=""
+for _ in {1..15}; do missed="$(notices)"; [[ "$missed" == *"Nora called"* ]] && break; sleep 1; done
+[[ "$missed" == *"Nora called"* ]] || { shot failure-missed; printf 'No notification about the missed call.\n' >&2; head -c 2500 <<< "$missed" >&2; exit 1; }
+[[ "$missed" != *"$number"* ]] || { printf 'The missed call shows the number.\n' >&2; exit 1; }
+adb_target shell input keyevent KEYCODE_HOME; sleep 1
+adb_target shell cmd statusbar expand-notifications; sleep 2; shot missed; adb_target shell cmd statusbar collapse; sleep 1
+printf 'The missed call names Nora and shows no number\n'
+
+# 2. Phone in use on the home screen: Android shows its own banner.
 adb_target shell input keyevent KEYCODE_HOME
 sleep 2
 adb_target emu gsm call "$number" >/dev/null
@@ -95,24 +120,32 @@ done
 printf 'The banner names Nora Field and shows no number\n'
 sleep 1
 shot banner; colors banner
+# From Android 12 on it has the style of a call, and the service of the phone app keeps it.
+if (( api >= 31 )); then
+  [[ "$banner" == *"CallStyle"* && "$banner" == *"FOREGROUND_SERVICE"* ]] || { printf 'The banner has no call style or no service.\n' >&2; head -c 3000 <<< "$banner" >&2; exit 1; }
+  adb_target logcat -d -s Dialer:W | tail -5
+fi
 
 # 3. The same call in full screen, answered, used and ended with our own buttons.
 # Opened from the launcher, as a person would, while it still rings.
 adb_target shell am start -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -n "$package/.DialerActivity" >/dev/null
-expect ringing "Nora Field" "Incoming call" "Answer"
+expect ringing "Nora Field" "Decline" "Answer"
 sleep 1; shot ringing; colors ringing --photo
-tap Answer
+slide_answer
 expect active "Nora Field" "Mute" "End call"
 sleep 2; shot active; colors active --photo
 # Read everything first: with pipefail, a grep that stops early makes a match look like a failure.
 running="$(adb_target shell dumpsys notification --noredact | tr -d '\r' | sed -n "/NotificationRecord.*pkg=$package /,/NotificationRecord.*pkg=/p")"
-if [[ "$running" != *"End call"* ]]; then
+if [[ "$running" != *"End call"* && "$running" != *"Hang"* && "$running" != *"hangUpIntent"* ]]; then
   printf 'The running call has no notification with End call.\n' >&2
   head -c 3000 <<< "$running" >&2
   adb_target logcat -d -s Dialer:W | tail -5 >&2
   exit 1
 fi
 printf 'The running call has a notification with End call\n'
+[[ "$running" == *"Mute"* ]] || { printf 'The running call has no Mute button.\n' >&2; exit 1; }
+adb_target shell cmd statusbar expand-notifications; sleep 2; shot running; adb_target shell cmd statusbar collapse; sleep 2
+expect running "End call" "Keypad"
 tap "Keypad"
 expect keypad "Hide keypad"
 sleep 1; shot keypad; colors keypad

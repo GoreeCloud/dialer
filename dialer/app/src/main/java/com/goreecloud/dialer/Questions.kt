@@ -57,7 +57,7 @@ internal fun QuestionsAndAnswers(actions: MainActions) {
     Column(Modifier.padding(top = 4.dp)) {
         Questions.forEachIndexed { at, question ->
             val shown = at == open
-            Row(Modifier.fillMaxWidth().heightIn(min = if (shown) 52.dp else 60.dp).clip(RoundedCornerShape(16.dp))
+            Row(Modifier.fillMaxWidth().heightIn(min = if (shown) 52.dp else 60.dp).clip(RoundedCornerShape(24.dp))
                 .clickable(role = Role.Button) { open = if (shown) -1 else at }
                 .semantics { heading(); stateDescription = if (shown) "Answer shown" else "Answer hidden" }.padding(vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(15.dp)) {
@@ -67,13 +67,12 @@ internal fun QuestionsAndAnswers(actions: MainActions) {
             }
             if (shown) {
                 Words(question.answer, 16, paint.soft, lines = 14)
-                if (question.button != null) Box(Modifier.padding(top = 14.dp).heightIn(min = 48.dp).clip(RoundedCornerShape(17.dp)).background(paint.chosen)
+                if (question.button != null) Box(Modifier.padding(top = 14.dp).heightIn(min = 48.dp).clip(RoundedCornerShape(24.dp)).background(paint.chosen)
                     .clickable(role = Role.Button) { question.go(actions) }.padding(horizontal = 18.dp, vertical = 8.dp), contentAlignment = Alignment.Center) {
                     Words(question.button, 16, paint.onChosen, FontWeight.Bold, lines = 2)
                 }
                 Box(Modifier.padding(top = 18.dp))
             }
-            if (at < Questions.lastIndex) Line()
         }
     }
 }
