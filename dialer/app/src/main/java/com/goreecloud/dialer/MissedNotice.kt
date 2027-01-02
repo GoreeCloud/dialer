@@ -111,7 +111,7 @@ internal object MissedNotice {
 
     /** The page Calls is open: everything missed was seen. Android forgets its own count too. */
     fun seen(context: Context) {
-        if (WidgetData.isPhoneApp(context)) try { context.getSystemService(TelecomManager::class.java)?.cancelMissedCallsNotification() } catch (_: SecurityException) { }
+        PhoneRoleActions.clearMissedCalls(context)
         clear(context)
     }
 
