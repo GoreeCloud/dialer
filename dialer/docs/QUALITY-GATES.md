@@ -1,15 +1,17 @@
 # GoreeCloud Dialer — Quality and Device Acceptance
 
-**Status (2026-11-09):** Android development preview, **not** certified as a replacement emergency dialer, physically verified release, or signed delivery.
+Internal document revision: rev.1. Last edited: 2027-01-02T01:38:09+00:00.
+
+**Status (January 1, 2027, 0.6.1-dev):** Android development preview, **not** certified as a replacement emergency dialer, physically verified release, or signed delivery.
 
 ## Automated gates
 
-The pinned CI workflow at [Android Dialer CI](../../.github/workflows/dialer.yml) runs a **JDK 17 / Android SDK 35 / Gradle 8.13** build and static privacy policy checks:
+The pinned CI workflow at [Android Dialer CI](../../.github/workflows/dialer.yml) runs a **JDK 21 / Android SDK 37.1 / Gradle 9.4.1** build and static privacy policy checks:
 
 - Unit tests: phone-number validation and T9 behavior.
-- Android Lint, debug assembly, and packaged APK name/Internet-permission checks.
-- Non-exported notification action receiver, system-bound `InCallService`, no `INTERNET`, `READ_SMS`, or `WRITE_CALL_LOG` permission, and explicit cloud/device transfer exclusions.
-- Disposable Android 26, Android 35 and Android 36 emulator instrumentation: offline 4-tab navigation, `tel:` deeplink, package permissions, and local Favorites persistence/cleanup.
+- Android Lint, debug assembly, and packaged APK name and permission checks.
+- Non-exported notification action receiver, system-bound `InCallService`, no `READ_SMS`, `WRITE_CALL_LOG` or `WRITE_CONTACTS` permission, `INTERNET` only for the family book that a person connects, no unencrypted traffic, and explicit cloud/device transfer exclusions.
+- Disposable Android 26, Android 35 and Android 36 emulator instrumentation: offline navigation, `tel:` deeplink, package permissions, local Favorites persistence/cleanup, a picture of every screen and widget with invented people, and on Android 35 and 36 a simulated call.
 - Emulator screenshot artifacts include the rendered default keypad and 1.5× Android system font-scale keypad on API 26/35/36, plus Android 35/36 system dark-mode keypads. The job verifies the keypad heading **and visible primary Call control** in Android's accessibility hierarchy before capture. At large font sizes, the Call action remains pinned above the floating dock while the dial keys scroll. In CI-only testing, a Pixel Launcher ANR dialog sometimes overlays a
   healthy Dialer on Android 35. The capture script now reads complete
   accessibility XML (avoiding grep/pipefail false negatives), tolerates
@@ -51,7 +53,7 @@ emergency-calling device while preview validation is incomplete.
 | System interaction | Lock screen, full-screen call UI restrictions, background/foreground transitions, notification channel changes, process recreation |
 | Compatibility | Android 8.0/8.1, Android 12+, Android 14+, OEM power management and platform API 34+ endpoint handling |
 | Accessibility | TalkBack, large text, high-contrast themes, labels/focus, landscape and tablet widths |
-| Privacy | App has no Internet permission; no names/numbers persisted by Favorites; backup/cloud and cross-device exclusions; masked withheld numbers |
+| Privacy | No connection except to the family book that was set up, and none during a call; no names/numbers persisted by Favorites, except for the widget Call someone while it is on the home screen; backup/cloud and cross-device exclusions; masked withheld numbers |
 | Emergency routing | **Documentation review and approved provider test protocols only; no unsolicited calls to emergency services** |
 
 Capture device model, Android version, SIM/carrier, role state, tested steps,

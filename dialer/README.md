@@ -1,5 +1,9 @@
 # GoreeCloud Dialer — Android development preview
 
+Internal document revision: rev.1. Last edited: 2027-01-02T01:38:09+00:00.
+
+This page explains how the app is built and tested, and how older versions worked. What the newest version, 0.6.1-dev, can do is in [Implemented features](../docs/IMPLEMENTED%20FEATURES.md).
+
 An independently buildable **native Kotlin Android** phone app in the dedicated `GoreeCloud/dialer` repository. This is a functional source implementation proposal, **not a certified default-phone replacement**, signed release, or validated physical-device deployment.
 
 ## Scope implemented in source
@@ -64,12 +68,12 @@ Do **not** use this preview as your sole trusted emergency dialer. Test with pro
 
 ## Planned, not implemented
 
-The broader product proposal includes hard call blocking, automated on-device spam defenses, AI screening, text-based calling, translation, automatic transcripts and summaries, recording, intelligent voicemail, business menu assistance, video integrations, personal calling cards, and cross-device features. None of those advanced capabilities is claimed to work in this preview; the exact-number silencing feature is described below. Android role restrictions, carrier capabilities, lawful consent and device/OEM testing remain prerequisites.
+The broader product proposal includes automated on-device spam defenses, AI screening, text-based calling, translation, automatic transcripts and summaries, recording, intelligent voicemail, business menu assistance, video integrations, personal calling cards, and cross-device features. None of those advanced capabilities is claimed to work in this preview; the exact-number silencing feature is described below. Android role restrictions, carrier capabilities, lawful consent and device/OEM testing remain prerequisites.
 
 ## Verification gates before release
 
 1. CI unit tests, lint, APK metadata and manifest/permissions inspection.
-2. Disposable Android 26/35/36 emulator smoke tests: keypad/navigation, populated `tel:` intent, permission gating and packaged permission checks. Actual Telecom call lifecycle and notification interactions are not yet exercised.
+2. Disposable Android 26/35/36 emulator smoke tests: keypad/navigation, populated `tel:` intent, permission gating and packaged permission checks. Android 35 and 36 also run a simulated call: it rings, is answered, opens its keypad and ends. No carrier is involved.
 3. Representative physical devices: dual SIM, carrier calls, DTMF, Bluetooth, locked-screen notifications and OEM battery management.
 4. Privacy, accessibility, emergency-call preservation and platform policy review; inspect UI screenshots against GoreeCloud UI.
 5. Record verified signing/provenance/checksum; deliver standalone signed APK in authorized `GoreeCloud/Artifacts/` if an APK delivery is requested.
@@ -80,7 +84,7 @@ The broader product proposal includes hard call blocking, automated on-device sp
 
 ## First verified-scope Compose migration slice — work in progress
 
-The **Settings → Privacy and safety panel** was the first Compose migration slice inside the existing Android View screen. The app uses the shared [GoreeCloud UI 1.3.0](https://github.com/GoreeCloud/gc-ui/releases/tag/v1.3.0) Android library, pinned by checksum, using system light/dark appearance, the Lagoon palette, rounded surfaces and reduced-motion fallback. **Since 0.4.0-dev** Keypad, Recents, People, Settings and their pages are Compose (`MainScreens.kt`, with their data in `MainModels.kt`), and the old privacy panel and keypad tiles are gone. The call screen, one person's page and dialogs remain native Views and are tracked under [issue #84](https://github.com/GoreeCloud/android-defaults/issues/84).
+The **Settings → Privacy and safety panel** was the first Compose migration slice inside the existing Android View screen. The app uses the shared [GoreeCloud UI 1.3.0](https://github.com/GoreeCloud/gc-ui/releases/tag/v1.3.0) Android library, pinned by checksum, using system light/dark appearance, the Lagoon palette, rounded surfaces and reduced-motion fallback. **Since 0.4.0-dev** Keypad, Recents, People, Settings and their pages are Compose (`MainScreens.kt`, with their data in `MainModels.kt`), and the old privacy panel and keypad tiles are gone. Since 0.5.0-dev the call screen and one person's page are Compose too. Only Android's own dialogs and the page on which Android asks for a SIM remain.
 
 The activity now uses AndroidX `ComponentActivity` for the supported ComposeView lifecycle; Phone-role requests, contacts/call-log permissions, calling/DTMF, provider reads, save-state, local favorites, emergency-routing delegation and notification paths are **unchanged**. This is a preview, not a certified Phone replacement. AGP 9.2.0, Gradle 9.4.1, Android SDK 37.1 and Kotlin Compose plugin 2.2.10 are used to compile the canonical source; `minSdk=26` and `targetSdk=35` stay unchanged. CI must pass Kotlin, lint, APK permission and API 26/35/36 disposable emulator tests. Physical carrier and emergency-safety acceptance remain unverified.
 
